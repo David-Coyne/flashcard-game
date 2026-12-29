@@ -7,6 +7,8 @@ import {
   ContinuousListeningController,
   REVEAL_ADVANCE_MS,
   REVEAL_AFTER_SPEECH_MS,
+  shouldHoldForSoundingOut,
+  STABLE_MISS_MS,
   SUCCESS_ADVANCE_MS,
   type RecognitionSnapshot,
 } from '../lib/listening';
@@ -63,6 +65,9 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
   const controllerRef = useRef<ContinuousListeningController | null>(null);
   const indexRef = useRef(index);
   const queueRef = useRef(queue);
+  const heardRef = useRef(heard);
+  const stableMissTimerRef = useRef<number | null>(null);
+  const stableMissKeyRef = useRef('');
 
   wordRef.current = word;
   settingsRef.current = settings;
@@ -71,6 +76,7 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
   micOnRef.current = micOn;
   indexRef.current = index;
   queueRef.current = queue;
+  heardRef.current = heard;
 
   useEffect(() => {
     const words = pickSessionWords(profile, 10);
@@ -104,6 +110,7 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     );
     controllerRef.current = controller;
     return () => {
+      clearStableMissTimer();
       controller.disable();
       controllerRef.current = null;
     };
@@ -162,14 +169,31 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     const controller = controllerRef.current;
     if (!controller) return;
     controller.unmute();
+    if (phaseRef.current === 'success' || phaseRef.current === 'reveal' || phaseRef.current === 'done') {
+      return;
+    }
     if (controller.isPaused() || !controller.isRunning()) controller.resume();
     setPhase((current) => (current === 'retry' ? current : 'listening'));
     if (phaseRef.current !== 'retry') setMessage(listeningMessage());
   }
 
+  function clearStableMissTimer() {
+    if (stableMissTimerRef.current === null) return;
+    window.clearTimeout(stableMissTimerRef.current);
+    stableMissTimerRef.current = null;
+  }
+
+  function rememberHeard(text: string) {
+    if (!text || text === heardRef.current) return;
+    heardRef.current = text;
+    setHeard(text);
+  }
+
   function goNext() {
     busyRef.current = false;
     lastFinalRef.current = '';
+    clearStableMissTimer();
+    stableMissKeyRef.current = '';
     const previousWord = wordRef.current;
     if (indexRef.current + 1 >= queueRef.current.length) {
       controllerRef.current?.disable();
@@ -179,8 +203,12 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
       onProfileChange((current) => maybeAdvanceLevel(current));
       return;
     }
-    setIndex((value) => value + 1);
+    const nextIndex = indexRef.current + 1;
+    indexRef.current = nextIndex;
+    wordRef.current = queueRef.current[nextIndex] ?? '';
+    setIndex(nextIndex);
     setAttempts(createAttemptState(settingsRef.current.maxAttempts));
+    heardRef.current = '';
     setHeard('');
     controllerRef.current?.notifyCardAdvanced(previousWord);
     if (micOnRef.current) {
@@ -202,23 +230,25 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
   async function handleCorrect(firstTry: boolean) {
     if (busyRef.current || phaseRef.current === 'success' || phaseRef.current === 'reveal') return;
     busyRef.current = true;
+    clearStableMissTimer();
     muteListening();
-    await unlockMedia();
     setPhase('success');
     phaseRef.current = 'success';
     setMessage('Yes! You got it!');
     setSessionCorrect((value) => value + 1);
     onProfileChange((current) => markWordResult(current, wordRef.current, true, firstTry));
-    await playSuccessChime(settingsRef.current.muted);
+    void unlockMedia();
+    void playSuccessChime(settingsRef.current.muted);
   }
 
   async function handleMiss(heardText: string) {
     if (busyRef.current || phaseRef.current === 'success' || phaseRef.current === 'reveal') return;
     busyRef.current = true;
+    clearStableMissTimer();
     const result = recordAttempt(attemptsRef.current, false);
     setAttempts(result.state);
     attemptsRef.current = result.state;
-    setHeard(heardText);
+    rememberHeard(heardText);
     if (result.outcome === 'retry') {
       setPhase('retry');
       phaseRef.current = 'retry';
@@ -227,9 +257,9 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
           ? `${encouragement(remainingAttempts(result.state))} Mic is still on.`
           : encouragement(remainingAttempts(result.state)),
       );
-      await playTryAgainTone(settingsRef.current.muted);
       lastFinalRef.current = '';
       busyRef.current = false;
+      void playTryAgainTone(settingsRef.current.muted);
       return;
     }
     pauseListening();
@@ -268,25 +298,64 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
 
     if (decision === 'ignore') return;
 
-    if (snapshot.heard) setHeard(snapshot.heard);
+    if (snapshot.heard) rememberHeard(snapshot.heard);
 
     if (decision === 'match') {
+      clearStableMissTimer();
       await handleCorrect(attemptsRef.current.used === 0);
       return;
     }
 
-    if (decision === 'heard') return;
+    if (decision === 'heard') {
+      scheduleStableMiss(snapshot);
+      return;
+    }
 
     const finalKey = snapshot.transcripts.join('|').toLowerCase();
     if (finalKey && finalKey === lastFinalRef.current) return;
     lastFinalRef.current = finalKey;
+    clearStableMissTimer();
     await handleMiss(snapshot.heard);
+  }
+
+  function scheduleStableMiss(snapshot: RecognitionSnapshot) {
+    const sensitivity = settingsRef.current.listeningSensitivity;
+    if (shouldHoldForSoundingOut(wordRef.current, snapshot.transcripts, sensitivity)) {
+      clearStableMissTimer();
+      return;
+    }
+    const key = snapshot.transcripts.join('|').toLowerCase();
+    if (!key) return;
+    if (key === stableMissKeyRef.current && stableMissTimerRef.current !== null) return;
+    clearStableMissTimer();
+    stableMissKeyRef.current = key;
+    stableMissTimerRef.current = window.setTimeout(() => {
+      stableMissTimerRef.current = null;
+      if (busyRef.current) return;
+      const currentPhase = phaseRef.current;
+      if (currentPhase === 'success' || currentPhase === 'reveal' || currentPhase === 'done') return;
+      if (!micOnRef.current) return;
+      if (speechMatchesCurrent(snapshot)) return;
+      void handleMiss(snapshot.heard);
+    }, STABLE_MISS_MS);
+  }
+
+  function speechMatchesCurrent(snapshot: RecognitionSnapshot): boolean {
+    return (
+      classifySpeechResult({
+        target: wordRef.current,
+        transcripts: snapshot.transcripts,
+        isFinal: false,
+        sensitivity: settingsRef.current.listeningSensitivity,
+      }) === 'match'
+    );
   }
 
   async function handleMicToggle() {
     if (!speechSupported || phase === 'success' || phase === 'reveal' || phase === 'done') return;
     await unlockMedia();
     if (micOn) {
+      clearStableMissTimer();
       controllerRef.current?.disable();
       micOnRef.current = false;
       setMicOn(false);

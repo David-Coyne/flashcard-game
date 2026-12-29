@@ -4,7 +4,7 @@ import { HomeScreen } from './screens/HomeScreen';
 import { ProgressScreen } from './screens/ProgressScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { unlockAudio } from './lib/audio';
-import { startSession } from './lib/progress';
+import { resetProfile, startSession } from './lib/progress';
 import { unlockSpeech } from './lib/speech';
 import { loadState, saveState, updateProfile } from './lib/storage';
 import type { AppSettings, AppState, ChildProfile, ProfileId } from './lib/types';
@@ -47,6 +47,9 @@ export default function App() {
       },
       setProfile(id: ProfileId, updater: (profile: ChildProfile) => ChildProfile) {
         setState((current) => updateProfile(current, id, updater));
+      },
+      resetProfile(id: ProfileId) {
+        setState((current) => updateProfile(current, id, resetProfile));
       },
       setSettings(settings: AppSettings) {
         setState((current) => ({ ...current, settings }));
@@ -94,6 +97,7 @@ export default function App() {
             setActiveId(id);
             setView('play');
           }}
+          onResetProfile={api.resetProfile}
         />
       )}
       {view === 'settings' && (
@@ -102,6 +106,7 @@ export default function App() {
           onBack={() => setView('home')}
           onSettings={api.setSettings}
           onImport={api.replaceState}
+          onResetProfile={api.resetProfile}
         />
       )}
     </div>

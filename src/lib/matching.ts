@@ -7,6 +7,7 @@ import { HOMOPHONE_GROUPS, NUMBER_WORDS } from './homophones';
 import type { ListeningSensitivity } from './types';
 
 const GROUP_LOOKUP = buildLookup();
+const VARIANT_CACHE = new Map<string, Set<string>>();
 
 function buildLookup(): Map<string, Set<string>> {
   const lookup = new Map<string, Set<string>>();
@@ -46,6 +47,10 @@ export function normalizeSpeech(input: string): string {
 
 export function expandVariants(word: string, sensitivity: ListeningSensitivity = 'aussie'): Set<string> {
   const key = normalizeSpeech(word);
+  const cacheKey = `${sensitivity}:${key}`;
+  const cached = VARIANT_CACHE.get(cacheKey);
+  if (cached) return cached;
+
   const variants = new Set<string>([key]);
   const group = GROUP_LOOKUP.get(key);
   if (group) {
@@ -59,7 +64,28 @@ export function expandVariants(word: string, sensitivity: ListeningSensitivity =
   if (sensitivity === 'aussie') {
     for (const item of expandAussieVariants(key)) variants.add(item);
   }
+  VARIANT_CACHE.set(cacheKey, variants);
   return variants;
+}
+
+export function isSoundingOutTarget(
+  target: string,
+  transcripts: readonly string[],
+  sensitivity: ListeningSensitivity = 'aussie',
+): boolean {
+  const accepted = expandVariants(target, sensitivity);
+  if (accepted.size === 0) return false;
+
+  for (const transcript of transcripts) {
+    const normalised = normalizeSpeech(transcript);
+    if (!normalised) continue;
+    const last = normalised.split(' ').pop() ?? '';
+    if (!last) continue;
+    for (const form of accepted) {
+      if (last.length < form.length && form.startsWith(last)) return true;
+    }
+  }
+  return false;
 }
 
 function tokensOf(transcript: string): string[] {

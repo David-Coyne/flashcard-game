@@ -1,4 +1,4 @@
-import { collectTranscripts, normalizeSpeech, speechMatches } from './matching';
+import { collectTranscripts, isSoundingOutTarget, normalizeSpeech, speechMatches } from './matching';
 import {
   configureRecognition,
   createConfiguredRecognition,
@@ -9,10 +9,11 @@ import {
 import type { ListeningSensitivity } from './types';
 
 export const RESTART_DELAY_MS = 90;
-export const POST_ADVANCE_DEBOUNCE_MS = 120;
-export const SUCCESS_ADVANCE_MS = 680;
+export const POST_ADVANCE_DEBOUNCE_MS = 40;
+export const SUCCESS_ADVANCE_MS = 480;
 export const REVEAL_ADVANCE_MS = 1700;
 export const REVEAL_AFTER_SPEECH_MS = 400;
+export const STABLE_MISS_MS = 700;
 
 export type SpeechDecision = 'ignore' | 'heard' | 'match' | 'miss';
 
@@ -36,6 +37,48 @@ export interface ClassifySpeechInput {
 
 export interface ReadRecognitionOptions {
   minResultIndex?: number;
+  consumedResultIndex?: number;
+  consumedPrefixes?: readonly string[];
+  consumedHeard?: string;
+}
+
+type ResultLike = {
+  isFinal: boolean;
+  length: number;
+  [index: number]: { transcript: string };
+};
+
+export function remainderAfterConsumed(transcript: string, consumed: string): string {
+  const full = normalizeSpeech(transcript);
+  const prefix = normalizeSpeech(consumed);
+  if (!full) return '';
+  if (!prefix) return transcript.trim();
+  if (full === prefix) return '';
+
+  const fullTokens = full.split(' ');
+  const prefixTokens = prefix.split(' ');
+  let matched = 0;
+  while (
+    matched < prefixTokens.length &&
+    matched < fullTokens.length &&
+    fullTokens[matched] === prefixTokens[matched]
+  ) {
+    matched += 1;
+  }
+  if (matched === prefixTokens.length) {
+    return fullTokens.slice(matched).join(' ');
+  }
+  return transcript.trim();
+}
+
+function resultTranscripts(result: ResultLike | undefined): string[] {
+  if (!result) return [];
+  const transcripts: string[] = [];
+  for (let j = 0; j < result.length; j += 1) {
+    const text = result[j]?.transcript?.trim();
+    if (text) transcripts.push(text);
+  }
+  return transcripts;
 }
 
 export function readRecognitionEvent(
@@ -44,28 +87,74 @@ export function readRecognitionEvent(
 ): RecognitionSnapshot {
   const eventIndex = event.resultIndex ?? 0;
   const minResultIndex = options.minResultIndex ?? 0;
-  const fromIndex = Math.max(eventIndex, minResultIndex);
-  const transcripts = collectTranscripts(event.results, fromIndex);
+  const consumedResultIndex = options.consumedResultIndex ?? -1;
+  const consumedPrefixes = options.consumedPrefixes ?? [];
+  const consumedHeard = options.consumedHeard ?? '';
+  const fromIndex =
+    consumedResultIndex >= 0 ? 0 : Math.max(eventIndex, minResultIndex, 0);
+  const transcripts: string[] = [];
   let heard = '';
-  for (let i = event.results.length - 1; i >= fromIndex; i -= 1) {
-    const text = event.results[i]?.[0]?.transcript?.trim();
-    if (text) {
-      heard = text;
-      break;
-    }
-  }
-  if (!heard) heard = transcripts[0] || '';
   let isFinal = false;
+  let firstFreshIndex = fromIndex;
+
   for (let i = fromIndex; i < event.results.length; i += 1) {
-    if (event.results[i]?.isFinal) isFinal = true;
+    if (consumedResultIndex >= 0 && i < consumedResultIndex) continue;
+    const result = event.results[i] as ResultLike | undefined;
+    if (!result) continue;
+    const consumeThisResult = consumedResultIndex >= 0 && i === consumedResultIndex;
+    const rawPrimary = result[0]?.transcript?.trim() || '';
+    let resultHasFresh = false;
+
+    for (let j = 0; j < result.length; j += 1) {
+      const text = result[j]?.transcript?.trim();
+      if (!text) continue;
+      const fresh = consumeThisResult
+        ? remainderAfterConsumed(text, consumedPrefixes[j] || consumedHeard)
+        : text;
+      if (!fresh) continue;
+      transcripts.push(fresh);
+      resultHasFresh = true;
+    }
+
+    const freshPrimary = consumeThisResult
+      ? remainderAfterConsumed(rawPrimary, consumedHeard || consumedPrefixes[0] || '')
+      : rawPrimary;
+    if (freshPrimary) {
+      heard = freshPrimary;
+      firstFreshIndex = i;
+    }
+    if (resultHasFresh && result.isFinal) isFinal = true;
   }
+
+  if (!heard) heard = transcripts[0] || '';
+  if (transcripts.length === 0 && minResultIndex === 0 && consumedResultIndex < 0) {
+    const fallback = collectTranscripts(event.results, fromIndex);
+    return {
+      transcripts: fallback,
+      heard: heard || fallback[0] || '',
+      isFinal: fallbackIsFinal(event.results, fromIndex),
+      resultIndex: fromIndex,
+      resultCount: event.results.length,
+    };
+  }
+
   return {
     transcripts,
     heard,
     isFinal,
-    resultIndex: fromIndex,
+    resultIndex: firstFreshIndex,
     resultCount: event.results.length,
   };
+}
+
+function fallbackIsFinal(
+  results: ArrayLike<{ isFinal: boolean }>,
+  fromIndex: number,
+): boolean {
+  for (let i = fromIndex; i < results.length; i += 1) {
+    if (results[i]?.isFinal) return true;
+  }
+  return false;
 }
 
 export function classifySpeechResult(input: ClassifySpeechInput): SpeechDecision {
@@ -75,6 +164,14 @@ export function classifySpeechResult(input: ClassifySpeechInput): SpeechDecision
   if (!input.isFinal) return 'heard';
   const spoken = input.transcripts.some((item) => item.trim().length > 0);
   return spoken ? 'miss' : 'ignore';
+}
+
+export function shouldHoldForSoundingOut(
+  target: string,
+  transcripts: readonly string[],
+  sensitivity: ListeningSensitivity = 'aussie',
+): boolean {
+  return isSoundingOutTarget(target, transcripts, sensitivity);
 }
 
 export function isLeftoverPreviousSpeech(
@@ -152,15 +249,17 @@ export class ContinuousListeningController {
   private muted = false;
   private running = false;
   private restartTimer: number | null = null;
-  private minResultIndex = 0;
-  private lastResultCount = 0;
   private lastHeard = '';
   private previousWord = '';
   private previousHeard = '';
   private leftoverActive = false;
   private leftoverUntil = 0;
-  private seenSpeech = new Set<string>();
   private staleSpeech = new Set<string>();
+  private lastEvent: RecognitionResultEvent | null = null;
+  private consumedResultIndex = -1;
+  private consumedPrefixes: string[] = [];
+  private consumedHeard = '';
+  private consumedForCurrentCard = false;
 
   constructor(handlers: ContinuousListeningHandlers, options: ContinuousListeningOptions = {}) {
     this.handlers = handlers;
@@ -232,33 +331,43 @@ export class ContinuousListeningController {
 
   mute(): void {
     if (!this.enabled || this.paused) return;
+    if (!this.muted) this.consumeCurrentResults();
     this.muted = true;
   }
 
   unmute(): void {
     if (!this.enabled) return;
+    const wasMuted = this.muted;
     this.muted = false;
+    if (wasMuted) this.replayFreshSpeech();
   }
 
   notifyCardAdvanced(previousWord = ''): void {
+    if (!this.consumedForCurrentCard) this.consumeCurrentResults();
+    this.consumedForCurrentCard = false;
     this.previousWord = previousWord || this.previousWord;
-    this.previousHeard = this.lastHeard || this.previousHeard;
+    this.previousHeard = this.consumedHeard || this.previousHeard;
     this.leftoverActive = Boolean(this.previousWord || this.previousHeard);
     this.leftoverUntil = this.now() + this.debounceMs;
-    this.minResultIndex = this.lastResultCount;
-    this.staleSpeech = new Set(this.seenSpeech);
+    this.staleSpeech = new Set(
+      [this.previousWord, this.previousHeard, this.consumedHeard]
+        .map((text) => normalizeSpeech(text))
+        .filter(Boolean),
+    );
   }
 
   private resetSessionTracking(): void {
-    this.minResultIndex = 0;
-    this.lastResultCount = 0;
     this.lastHeard = '';
     this.previousWord = '';
     this.previousHeard = '';
     this.leftoverActive = false;
     this.leftoverUntil = 0;
-    this.seenSpeech = new Set();
     this.staleSpeech = new Set();
+    this.lastEvent = null;
+    this.consumedResultIndex = -1;
+    this.consumedPrefixes = [];
+    this.consumedHeard = '';
+    this.consumedForCurrentCard = false;
   }
 
   private startRecognition(): void {
@@ -303,16 +412,11 @@ export class ContinuousListeningController {
   private bindRecognition(recognition: RecognitionLike): void {
     recognition.onresult = (event) => {
       if (!this.enabled) return;
-      const rawSnapshot = readRecognitionEvent(event, { minResultIndex: this.resultFloor(event) });
-      this.lastResultCount = rawSnapshot.resultCount;
-      this.rememberSpeech(rawSnapshot);
-      if (rawSnapshot.heard) this.lastHeard = rawSnapshot.heard;
+      this.lastEvent = event;
+      const rawHeard = latestPrimaryTranscript(event);
+      if (rawHeard) this.lastHeard = rawHeard;
       if (this.paused || this.muted) return;
-      const snapshot = this.withoutStaleSpeech(rawSnapshot);
-      if (!snapshot.heard && snapshot.transcripts.length === 0) return;
-      if (this.shouldIgnoreLeftover(snapshot)) return;
-      this.leftoverActive = false;
-      this.handlers.onHeard(snapshot);
+      this.emitFreshSpeech(event);
     };
 
     recognition.onerror = (event) => {
@@ -335,32 +439,46 @@ export class ContinuousListeningController {
 
     recognition.onend = () => {
       this.running = false;
-      this.minResultIndex = 0;
-      this.lastResultCount = 0;
+      this.lastEvent = null;
+      this.consumedResultIndex = -1;
+      this.consumedPrefixes = [];
+      this.consumedHeard = '';
+      this.consumedForCurrentCard = false;
       if (this.enabled && !this.paused) this.scheduleRestart();
     };
   }
 
-  private resultFloor(event: RecognitionResultEvent): number {
-    const length = event.results.length;
-    if (this.minResultIndex <= 0) return 0;
-    if (length > this.minResultIndex) return this.minResultIndex;
-    if (length < this.minResultIndex) {
-      this.minResultIndex = 0;
-      return 0;
+  private consumeCurrentResults(): void {
+    const event = this.lastEvent;
+    if (!event || event.results.length === 0) {
+      this.consumedHeard = this.lastHeard;
+      this.consumedForCurrentCard = true;
+      return;
     }
-    // Same length as at card advance: either a stale re-fire of accumulated
-    // results, or a browser that replaced the latest result in place.
-    return 0;
+    const index = event.results.length - 1;
+    const result = event.results[index] as ResultLike;
+    this.consumedResultIndex = index;
+    this.consumedPrefixes = resultTranscripts(result);
+    this.consumedHeard = result[0]?.transcript?.trim() || this.lastHeard;
+    this.consumedForCurrentCard = true;
   }
 
-  private rememberSpeech(snapshot: RecognitionSnapshot): void {
-    for (const text of snapshot.transcripts) {
-      const normalised = normalizeSpeech(text);
-      if (normalised) this.seenSpeech.add(normalised);
-    }
-    const heard = normalizeSpeech(snapshot.heard);
-    if (heard) this.seenSpeech.add(heard);
+  private replayFreshSpeech(): void {
+    if (!this.lastEvent || this.paused || this.muted) return;
+    this.emitFreshSpeech(this.lastEvent);
+  }
+
+  private emitFreshSpeech(event: RecognitionResultEvent): void {
+    const snapshot = readRecognitionEvent(event, {
+      consumedResultIndex: this.consumedResultIndex,
+      consumedPrefixes: this.consumedPrefixes,
+      consumedHeard: this.consumedHeard,
+    });
+    const fresh = this.withoutStaleSpeech(snapshot);
+    if (!fresh.heard && fresh.transcripts.length === 0) return;
+    if (this.shouldIgnoreLeftover(fresh)) return;
+    this.leftoverActive = false;
+    this.handlers.onHeard(fresh);
   }
 
   private withoutStaleSpeech(snapshot: RecognitionSnapshot): RecognitionSnapshot {
@@ -402,4 +520,12 @@ export class ContinuousListeningController {
     this.clearTimeoutFn(this.restartTimer);
     this.restartTimer = null;
   }
+}
+
+function latestPrimaryTranscript(event: RecognitionResultEvent): string {
+  for (let i = event.results.length - 1; i >= 0; i -= 1) {
+    const text = event.results[i]?.[0]?.transcript?.trim();
+    if (text) return text;
+  }
+  return '';
 }
