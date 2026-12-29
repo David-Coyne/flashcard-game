@@ -1,1 +1,67 @@
-# flashcard-game
+# Sight Words Flashcards
+
+A joyful, offline-friendly sight-word game for two children. Kids see a big word, say it aloud, and get a green tick when it matches. Each boy has his own profile, stars, levels, and tricky-word list.
+
+The deck has **1,000 unique, kid-appropriate words** in Australian English (`colour`, `mum`, `favourite`, `centre`, `neighbour`), ordered across 20 levels of 50 words and modelled on classic Dolch and Fry high-frequency lists.
+
+No backend is required. Progress stays in the browser.
+
+## Play
+
+1. Open the home screen and tap **Rename** to enter each son's name.
+2. Tap **Play**.
+3. The child taps **Say the word** and reads the flashcard aloud.
+4. A correct reading shows a green tick and moves on.
+5. Misses get a couple of goes (3 tries by default, or 2 in Settings).
+6. **Hear word** and the parent buttons **Got it ✓** / **Try again** work even without speech recognition.
+
+Listening defaults to Australian English (`en-AU`). You can change the accent in Settings.
+
+## Run locally
+
+```bash
+npm install
+npm run dev
+```
+
+Then open the local URL Vite prints (usually `http://localhost:5173`).
+
+```bash
+npm test
+npm run build
+npm run preview
+```
+
+## Deploy to Netlify
+
+This project is a static Vite app. `netlify.toml` already sets the build command, publish folder, and SPA fallback.
+
+### From Git
+
+1. Push this repository to GitHub, GitLab, or Bitbucket.
+2. In Netlify, choose **Add new site** → **Import an existing project**.
+3. Select the repo. Netlify will read `netlify.toml`:
+   - Build command: `npm run build`
+   - Publish directory: `dist`
+4. Deploy. After the first deploy, open the site on an iPad, phone, or computer.
+
+### Manual upload
+
+```bash
+npm install
+npm run build
+```
+
+Drag the `dist` folder onto [Netlify Drop](https://app.netlify.com/drop).
+
+### Notes for phones and tablets
+
+- The layout is built for iPhone, Android, and iPad in portrait and landscape, including notches and home bars.
+- On iPad or a phone, use **Share → Add to Home Screen** to open Sight Words like an app.
+- Use Chrome or Edge for the most reliable speech listening. Safari support varies, especially on iPad.
+- Allow microphone access when the browser asks.
+- If the room is noisy, use **Hear word** and the parent buttons.
+
+## Backup progress
+
+Open **Settings** → **Export progress** to download a JSON file. Use **Import progress** on another device to restore both profiles.
