@@ -2,11 +2,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   classifySpeechResult,
   ContinuousListeningController,
-  POST_ADVANCE_COOLDOWN_MS,
+  POST_ADVANCE_DEBOUNCE_MS,
   readRecognitionEvent,
   RESTART_DELAY_MS,
+  SUCCESS_ADVANCE_MS,
 } from './listening';
 import type { RecognitionLike, RecognitionResultEvent } from './speech';
+
+type FakeResult = {
+  isFinal: boolean;
+  length: number;
+  [index: number]: { transcript: string };
+};
 
 class FakeRecognition implements RecognitionLike {
   lang = '';
@@ -14,10 +21,12 @@ class FakeRecognition implements RecognitionLike {
   interimResults = false;
   maxAlternatives = 1;
   startCount = 0;
+  stopCount = 0;
   active = false;
   onresult: ((event: RecognitionResultEvent) => void) | null = null;
   onerror: ((event: { error: string }) => void) | null = null;
   onend: (() => void) | null = null;
+  private accumulated: FakeResult[] = [];
 
   start(): void {
     this.startCount += 1;
@@ -25,6 +34,7 @@ class FakeRecognition implements RecognitionLike {
   }
 
   stop(): void {
+    this.stopCount += 1;
     if (!this.active) return;
     this.active = false;
     this.onend?.();
@@ -47,12 +57,39 @@ class FakeRecognition implements RecognitionLike {
     });
   }
 
+  emitAccumulated(transcripts: string[], isFinal: boolean, resultIndex?: number): void {
+    const alternatives = transcripts.map((transcript) => ({ transcript }));
+    const result: FakeResult = {
+      isFinal,
+      ...alternatives,
+      length: alternatives.length,
+    };
+    const index = resultIndex ?? this.accumulated.length;
+    if (index < this.accumulated.length) {
+      this.accumulated[index] = result;
+    } else {
+      this.accumulated.push(result);
+    }
+    this.onresult?.({
+      resultIndex: index,
+      results: [...this.accumulated],
+    });
+  }
+
+  emitAccumulatedEvent(resultIndex: number): void {
+    this.onresult?.({
+      resultIndex,
+      results: [...this.accumulated],
+    });
+  }
+
   emitError(error: string): void {
     this.onerror?.({ error });
   }
 
   emitEnd(): void {
     this.active = false;
+    this.accumulated = [];
     this.onend?.();
   }
 }
@@ -133,7 +170,7 @@ describe('continuous listening lifecycle', () => {
     controller.disable();
   });
 
-  it('pauses during TTS or celebration and does not restart until resumed', () => {
+  it('pauses during TTS and does not restart until resumed', () => {
     vi.useFakeTimers();
     const { recognition, heard, controller } = createHarness();
     controller.enable();
@@ -143,6 +180,7 @@ describe('continuous listening lifecycle', () => {
     vi.advanceTimersByTime(RESTART_DELAY_MS + 50);
     expect(recognition.startCount).toBe(1);
     expect(controller.isPaused()).toBe(true);
+    expect(recognition.stopCount).toBe(1);
 
     controller.resume();
     expect(controller.isPaused()).toBe(false);
@@ -152,20 +190,75 @@ describe('continuous listening lifecycle', () => {
     controller.disable();
   });
 
-  it('ignores residual speech during the post-advance cooldown', () => {
+  it('keeps the mic stream running across a normal success card transition', () => {
+    const { recognition, heard, controller } = createHarness();
+    controller.enable();
+    recognition.emitAccumulated(['find'], true);
+    expect(heard).toHaveLength(1);
+
+    controller.mute();
+    expect(controller.isMuted()).toBe(true);
+    expect(controller.isRunning()).toBe(true);
+    expect(recognition.active).toBe(true);
+    expect(recognition.stopCount).toBe(0);
+    recognition.emitAccumulated(['find'], true);
+
+    controller.notifyCardAdvanced('find');
+    controller.unmute();
+    expect(controller.isMuted()).toBe(false);
+    expect(controller.isPaused()).toBe(false);
+    expect(controller.isRunning()).toBe(true);
+    expect(recognition.stopCount).toBe(0);
+    expect(recognition.startCount).toBe(1);
+    expect(recognition.active).toBe(true);
+    expect(heard).toHaveLength(1);
+    controller.disable();
+  });
+
+  it('ignores leftover previous-word speech and accepts the new card immediately', () => {
     vi.useFakeTimers();
     const { recognition, heard, controller } = createHarness();
     controller.enable();
-    controller.notifyCardAdvanced();
-    recognition.emitResult(['find'], true);
-    expect(heard).toEqual([]);
-    vi.advanceTimersByTime(POST_ADVANCE_COOLDOWN_MS - 1);
-    recognition.emitResult(['find'], true);
-    expect(heard).toEqual([]);
-    vi.advanceTimersByTime(1);
-    recognition.emitResult(['look'], true);
+    recognition.emitAccumulated(['find'], true);
+    controller.mute();
+    controller.notifyCardAdvanced('find');
+    controller.unmute();
+
+    recognition.emitAccumulatedEvent(0);
     expect(heard).toHaveLength(1);
-    expect(heard[0]?.text).toBe('look');
+
+    vi.advanceTimersByTime(150);
+    recognition.emitAccumulated(['look'], true);
+    expect(heard).toHaveLength(2);
+    expect(heard[1]?.text).toBe('look');
+    expect(POST_ADVANCE_DEBOUNCE_MS).toBeLessThanOrEqual(150);
+    expect(SUCCESS_ADVANCE_MS).toBeGreaterThanOrEqual(650);
+    expect(SUCCESS_ADVANCE_MS).toBeLessThanOrEqual(700);
+    controller.disable();
+  });
+
+  it('does not leak accumulated transcripts from earlier cards in one session', () => {
+    const { recognition, heard, controller } = createHarness();
+    controller.enable();
+    recognition.emitAccumulated(['find'], true);
+    controller.notifyCardAdvanced('find');
+
+    recognition.emitAccumulatedEvent(0);
+    expect(heard).toHaveLength(1);
+
+    recognition.emitAccumulated(['look'], true);
+    expect(heard).toHaveLength(2);
+    expect(heard[1]?.transcripts).toEqual(['look']);
+    expect(heard[1]?.text).toBe('look');
+
+    controller.notifyCardAdvanced('look');
+    recognition.emitAccumulatedEvent(0);
+    expect(heard).toHaveLength(2);
+
+    recognition.emitAccumulated(['said'], true);
+    expect(heard).toHaveLength(3);
+    expect(heard[2]?.transcripts).toEqual(['said']);
+    expect(heard[2]?.text).toBe('said');
     controller.disable();
   });
 
@@ -240,13 +333,43 @@ describe('speech result decisions', () => {
     ).toBe('match');
   });
 
-  it('ignores speech while paused or cooling down', () => {
+  it('reads only new accumulated results from resultIndex or a later card floor', () => {
+    const event = {
+      resultIndex: 0,
+      results: [
+        {
+          isFinal: true,
+          length: 1,
+          0: { transcript: 'find' },
+        },
+        {
+          isFinal: true,
+          length: 1,
+          0: { transcript: 'look' },
+        },
+      ],
+    };
+    expect(readRecognitionEvent(event).transcripts).toEqual(['find', 'look']);
+    expect(readRecognitionEvent(event, { minResultIndex: 1 }).transcripts).toEqual(['look']);
+    expect(readRecognitionEvent({ ...event, resultIndex: 1 }).transcripts).toEqual(['look']);
+    expect(readRecognitionEvent({ ...event, resultIndex: 1 }).heard).toBe('look');
+  });
+
+  it('ignores speech while paused, muted, or cooling down', () => {
     expect(
       classifySpeechResult({
         target: 'find',
         transcripts: ['find'],
         isFinal: true,
         paused: true,
+      }),
+    ).toBe('ignore');
+    expect(
+      classifySpeechResult({
+        target: 'find',
+        transcripts: ['find'],
+        isFinal: false,
+        muted: true,
       }),
     ).toBe('ignore');
     expect(

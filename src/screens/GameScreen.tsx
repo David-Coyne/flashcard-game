@@ -5,6 +5,9 @@ import { playSuccessChime, playTryAgainTone, unlockAudio } from '../lib/audio';
 import {
   classifySpeechResult,
   ContinuousListeningController,
+  REVEAL_ADVANCE_MS,
+  REVEAL_AFTER_SPEECH_MS,
+  SUCCESS_ADVANCE_MS,
   type RecognitionSnapshot,
 } from '../lib/listening';
 import {
@@ -114,9 +117,33 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
 
   useEffect(() => {
     if (phase !== 'success' && phase !== 'reveal') return;
-    const delay = phase === 'success' ? 1400 : 2400;
-    const timer = window.setTimeout(() => goNext(), delay);
-    return () => window.clearTimeout(timer);
+    const delay = phase === 'success' ? SUCCESS_ADVANCE_MS : REVEAL_ADVANCE_MS;
+    let cancelled = false;
+    let timer = window.setTimeout(() => {
+      void finishCelebration();
+    }, delay);
+
+    async function finishCelebration() {
+      if (phaseRef.current === 'reveal') {
+        const started = Date.now();
+        let waitedForSpeech = false;
+        while (isSpeechSynthesisSpeaking() && Date.now() - started < 2500) {
+          waitedForSpeech = true;
+          await new Promise((resolve) => window.setTimeout(resolve, 50));
+          if (cancelled) return;
+        }
+        if (waitedForSpeech) {
+          await new Promise((resolve) => window.setTimeout(resolve, REVEAL_AFTER_SPEECH_MS));
+          if (cancelled) return;
+        }
+      }
+      if (!cancelled) goNext();
+    }
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, index]);
 
@@ -124,11 +151,18 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     controllerRef.current?.pause();
   }
 
+  function muteListening() {
+    controllerRef.current?.mute();
+  }
+
   function resumeListeningIfNeeded() {
     if (!micOnRef.current) return;
     const currentPhase = phaseRef.current;
     if (currentPhase === 'success' || currentPhase === 'reveal' || currentPhase === 'done') return;
-    controllerRef.current?.resume();
+    const controller = controllerRef.current;
+    if (!controller) return;
+    controller.unmute();
+    if (controller.isPaused() || !controller.isRunning()) controller.resume();
     setPhase((current) => (current === 'retry' ? current : 'listening'));
     if (phaseRef.current !== 'retry') setMessage(listeningMessage());
   }
@@ -136,6 +170,7 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
   function goNext() {
     busyRef.current = false;
     lastFinalRef.current = '';
+    const previousWord = wordRef.current;
     if (indexRef.current + 1 >= queueRef.current.length) {
       controllerRef.current?.disable();
       micOnRef.current = false;
@@ -147,11 +182,12 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     setIndex((value) => value + 1);
     setAttempts(createAttemptState(settingsRef.current.maxAttempts));
     setHeard('');
-    controllerRef.current?.notifyCardAdvanced();
+    controllerRef.current?.notifyCardAdvanced(previousWord);
     if (micOnRef.current) {
       setPhase('listening');
+      phaseRef.current = 'listening';
       setMessage(listeningMessage());
-      controllerRef.current?.resume();
+      resumeListeningIfNeeded();
     } else {
       setPhase('ready');
       setMessage(readyMessage(speechSupported));
@@ -166,7 +202,7 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
   async function handleCorrect(firstTry: boolean) {
     if (busyRef.current || phaseRef.current === 'success' || phaseRef.current === 'reveal') return;
     busyRef.current = true;
-    pauseListening();
+    muteListening();
     await unlockMedia();
     setPhase('success');
     phaseRef.current = 'success';
@@ -227,7 +263,7 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
       isFinal: snapshot.isFinal,
       sensitivity: settingsRef.current.listeningSensitivity,
       paused: controller?.isPaused() ?? false,
-      coolingDown: controller?.isCoolingDown() ?? false,
+      muted: controller?.isMuted() ?? false,
     });
 
     if (decision === 'ignore') return;
