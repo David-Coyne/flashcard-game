@@ -1,4 +1,5 @@
 import { LEVEL_COUNT, SIGHT_WORDS, TOTAL_WORDS, wordsForLevel } from '../data/sightWords';
+import { SESSION_WORD_COUNT } from './warmup';
 import type { ChildProfile, ProfileId, WordProgress } from './types';
 
 export function emptyWordProgress(): WordProgress {
@@ -119,7 +120,7 @@ export function resetProfile(profile: ChildProfile): ChildProfile {
   return createProfile(profile.id, profile.name, profile.avatar, profile.color);
 }
 
-export function pickSessionWords(profile: ChildProfile, count = 10): string[] {
+export function pickSessionWords(profile: ChildProfile, count = SESSION_WORD_COUNT): string[] {
   const levelWords = [...wordsForLevel(profile.currentLevel)];
   const practice = levelWords.filter((word) => getWordProgress(profile, word).status === 'practice');
   const unseen = levelWords.filter((word) => getWordProgress(profile, word).status === 'unseen');
@@ -127,6 +128,55 @@ export function pickSessionWords(profile: ChildProfile, count = 10): string[] {
 
   const queue = [...shuffle(practice), ...shuffle(unseen), ...shuffle(mastered)];
   return queue.slice(0, Math.min(count, queue.length));
+}
+
+export function allWordsMastered(profile: ChildProfile): boolean {
+  return masteredCount(profile) >= TOTAL_WORDS;
+}
+
+export function levelFullySeen(profile: ChildProfile, level = profile.currentLevel): boolean {
+  return wordsForLevel(level).every((word) => getWordProgress(profile, word).status !== 'unseen');
+}
+
+export function advanceCompletedLevels(profile: ChildProfile): ChildProfile {
+  let next = maybeAdvanceLevel(profile);
+  while (
+    next.currentLevel < LEVEL_COUNT &&
+    (levelMasteredCount(next, next.currentLevel) >= wordsForLevel(next.currentLevel).length ||
+      levelFullySeen(next, next.currentLevel))
+  ) {
+    next = setProfileLevel(next, next.currentLevel + 1);
+  }
+  return next;
+}
+
+export interface NextSessionBatch {
+  profile: ChildProfile;
+  words: string[];
+  finishedAll: boolean;
+}
+
+export function prepareNextSessionBatch(
+  profile: ChildProfile,
+  count = SESSION_WORD_COUNT,
+): NextSessionBatch {
+  if (allWordsMastered(profile)) {
+    return { profile, words: [], finishedAll: true };
+  }
+
+  const advanced = advanceCompletedLevels(profile);
+  const words = pickSessionWords(advanced, count);
+  if (words.length === 0) {
+    return { profile: advanced, words: [], finishedAll: true };
+  }
+  return { profile: advanced, words, finishedAll: false };
+}
+
+export function shouldAutoContinue(
+  autoContinue: boolean,
+  profile: ChildProfile,
+): boolean {
+  return autoContinue && !allWordsMastered(profile);
 }
 
 export function maybeAdvanceLevel(profile: ChildProfile): ChildProfile {

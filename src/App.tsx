@@ -4,6 +4,7 @@ import { HomeScreen } from './screens/HomeScreen';
 import { ProgressScreen } from './screens/ProgressScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { unlockAudio } from './lib/audio';
+import { beginPlayWarmup } from './lib/playWarmup';
 import { resetProfile, startSession } from './lib/progress';
 import { unlockSpeech } from './lib/speech';
 import { loadState, saveState, updateProfile } from './lib/storage';
@@ -69,6 +70,7 @@ export default function App() {
           state={state}
           onRename={api.rename}
           onPlay={(id) => {
+            beginPlayWarmup({ locale: state.settings.locale });
             api.setProfile(id, startSession);
             setActiveId(id);
             setView('play');
@@ -93,6 +95,7 @@ export default function App() {
             api.setProfile(id, (profile) => ({ ...profile, currentLevel: level }))
           }
           onPlay={(id) => {
+            beginPlayWarmup({ locale: state.settings.locale });
             api.setProfile(id, startSession);
             setActiveId(id);
             setView('play');

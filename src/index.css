@@ -496,6 +496,56 @@ h1 {
   outline: 4px solid #9fd0ff;
 }
 
+.flashcard.warmup,
+.flashcard.intermission {
+  background: #f3fbff;
+}
+
+.countdown-kicker {
+  margin: 0;
+  color: var(--teal);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: clamp(0.9rem, 3vw, 1.15rem);
+}
+
+.countdown-number {
+  margin: 0;
+  font-size: clamp(4.2rem, 22vw, 8rem);
+  font-weight: 900;
+  line-height: 0.9;
+  color: var(--accent, var(--sky));
+}
+
+.set-score {
+  margin: 0;
+  font-size: clamp(2rem, 8vw, 3.4rem);
+  font-weight: 900;
+  line-height: 1;
+}
+
+.btn-skip {
+  margin-top: 6px;
+  min-height: 52px;
+  min-width: min(100%, 180px);
+  padding: 12px 28px;
+  background: #fff;
+  color: var(--ink);
+  border: 2px solid var(--line);
+  font-size: 1.1rem;
+}
+
+.done-actions {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.done-actions .btn {
+  width: 100%;
+}
+
 .pulse {
   animation: pulse 1s infinite;
 }
@@ -825,6 +875,14 @@ h1 {
     width: 56px;
     height: 56px;
     font-size: 2.2rem;
+  }
+
+  .countdown-number {
+    font-size: clamp(3rem, 16vh, 5rem);
+  }
+
+  .btn-skip {
+    min-height: 48px;
   }
 
   .btn-listen {

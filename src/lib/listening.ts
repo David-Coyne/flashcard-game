@@ -240,13 +240,14 @@ export class ContinuousListeningController {
   private readonly now: () => number;
   private readonly setTimeoutFn: (handler: () => void, ms: number) => number;
   private readonly clearTimeoutFn: (id: number) => void;
-  private readonly handlers: ContinuousListeningHandlers;
+  private handlers: ContinuousListeningHandlers;
 
   private locale: string;
   private recognition: RecognitionLike | null = null;
   private enabled = false;
   private paused = false;
   private muted = false;
+  private discardMutedSpeech = false;
   private running = false;
   private restartTimer: number | null = null;
   private lastHeard = '';
@@ -297,18 +298,28 @@ export class ContinuousListeningController {
     if (this.recognition) configureRecognition(this.recognition, this.locale);
   }
 
-  enable(): void {
+  setHandlers(handlers: ContinuousListeningHandlers): void {
+    this.handlers = handlers;
+  }
+
+  enable(options: { muted?: boolean; discardMutedSpeech?: boolean } = {}): void {
     this.enabled = true;
     this.paused = false;
-    this.muted = false;
+    this.muted = Boolean(options.muted);
+    this.discardMutedSpeech = Boolean(options.discardMutedSpeech ?? options.muted);
     this.resetSessionTracking();
     this.startRecognition();
+  }
+
+  enableWarmup(): void {
+    this.enable({ muted: true, discardMutedSpeech: true });
   }
 
   disable(): void {
     this.enabled = false;
     this.paused = false;
     this.muted = false;
+    this.discardMutedSpeech = false;
     this.clearRestartTimer();
     this.resetSessionTracking();
     this.stopRecognition();
@@ -326,11 +337,21 @@ export class ContinuousListeningController {
     if (!this.enabled) return;
     this.paused = false;
     this.muted = false;
+    this.discardMutedSpeech = false;
     this.startRecognition();
   }
 
-  mute(): void {
+  resumeWarmup(): void {
+    if (!this.enabled) return;
+    this.paused = false;
+    this.muted = true;
+    this.discardMutedSpeech = true;
+    this.startRecognition();
+  }
+
+  mute(options: { discard?: boolean } = {}): void {
     if (!this.enabled || this.paused) return;
+    if (options.discard) this.discardMutedSpeech = true;
     if (!this.muted) this.consumeCurrentResults();
     this.muted = true;
   }
@@ -338,8 +359,15 @@ export class ContinuousListeningController {
   unmute(): void {
     if (!this.enabled) return;
     const wasMuted = this.muted;
+    const discard = this.discardMutedSpeech;
     this.muted = false;
-    if (wasMuted) this.replayFreshSpeech();
+    this.discardMutedSpeech = false;
+    if (!wasMuted) return;
+    if (discard) {
+      this.consumeCurrentResults();
+      return;
+    }
+    this.replayFreshSpeech();
   }
 
   notifyCardAdvanced(previousWord = ''): void {
@@ -415,7 +443,11 @@ export class ContinuousListeningController {
       this.lastEvent = event;
       const rawHeard = latestPrimaryTranscript(event);
       if (rawHeard) this.lastHeard = rawHeard;
-      if (this.paused || this.muted) return;
+      if (this.paused) return;
+      if (this.muted) {
+        if (this.discardMutedSpeech) this.consumeCurrentResults();
+        return;
+      }
       this.emitFreshSpeech(event);
     };
 
@@ -425,6 +457,7 @@ export class ContinuousListeningController {
         this.enabled = false;
         this.paused = false;
         this.muted = false;
+        this.discardMutedSpeech = false;
         this.running = false;
         this.clearRestartTimer();
         this.handlers.onFatalError?.(event.error);

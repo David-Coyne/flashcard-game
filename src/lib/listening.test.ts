@@ -272,6 +272,52 @@ describe('continuous listening lifecycle', () => {
     expect(fatals).toEqual(['not-allowed']);
   });
 
+  it('warms up muted, discards countdown speech, then unmutes for Word 1', () => {
+    const { recognition, heard, controller } = createHarness();
+    controller.enableWarmup();
+    expect(controller.isEnabled()).toBe(true);
+    expect(controller.isMuted()).toBe(true);
+    expect(controller.isRunning()).toBe(true);
+    expect(recognition.startCount).toBe(1);
+
+    recognition.emitAccumulated(['hello'], true);
+    recognition.emitAccumulated(['find'], false, 0);
+    expect(heard).toEqual([]);
+
+    controller.unmute();
+    expect(controller.isMuted()).toBe(false);
+    expect(controller.isRunning()).toBe(true);
+    expect(recognition.stopCount).toBe(0);
+    expect(heard).toEqual([]);
+
+    recognition.emitAccumulated(['find look'], false, 0);
+    expect(heard).toHaveLength(1);
+    expect(heard[0]?.text).toBe('look');
+    controller.disable();
+  });
+
+  it('soft-mutes across a set intermission without replaying celebration chatter', () => {
+    const { recognition, heard, controller } = createHarness();
+    controller.enable();
+    recognition.emitAccumulated(['find'], true);
+    expect(heard).toHaveLength(1);
+
+    controller.mute({ discard: true });
+    expect(controller.isMuted()).toBe(true);
+    expect(controller.isRunning()).toBe(true);
+    recognition.emitAccumulated(['find yay'], false, 0);
+    expect(heard).toHaveLength(1);
+
+    controller.unmute();
+    recognition.emitAccumulated(['find yay'], false, 0);
+    expect(heard).toHaveLength(1);
+
+    recognition.emitAccumulated(['look'], true);
+    expect(heard).toHaveLength(2);
+    expect(heard[1]?.text).toBe('look');
+    controller.disable();
+  });
+
   it('ticks the next word when the same resultIndex grows from find to find make', () => {
     const { recognition, heard, controller } = createHarness();
     controller.enable();

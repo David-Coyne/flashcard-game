@@ -37,6 +37,7 @@ export interface AppSettings {
   muted: boolean;
   speakOnMiss: boolean;
   listeningSensitivity: ListeningSensitivity;
+  autoContinue: boolean;
 }
 
 export interface AppState {

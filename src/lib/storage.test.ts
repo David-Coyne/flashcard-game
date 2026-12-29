@@ -22,6 +22,7 @@ describe('two-profile persistence', () => {
     expect(state.settings.locale).toBe('en-AU');
     expect(state.settings.maxAttempts).toBe(3);
     expect(state.settings.listeningSensitivity).toBe('aussie');
+    expect(state.settings.autoContinue).toBe(true);
   });
 
   it('keeps mastery, practice words, and stats isolated per child', () => {
@@ -115,6 +116,7 @@ describe('two-profile persistence', () => {
       }),
     );
     expect(parsed.settings.listeningSensitivity).toBe('aussie');
+    expect(parsed.settings.autoContinue).toBe(true);
 
     const strict = {
       ...legacy,
@@ -122,5 +124,23 @@ describe('two-profile persistence', () => {
     };
     saveState(strict);
     expect(loadState().settings.listeningSensitivity).toBe('strict');
+  });
+
+  it('defaults auto-continue on and persists an explicit off setting', () => {
+    const legacy = createDefaultState();
+    const parsed = importState(
+      JSON.stringify({
+        ...legacy,
+        settings: { locale: 'en-AU', maxAttempts: 3, muted: false, speakOnMiss: true },
+      }),
+    );
+    expect(parsed.settings.autoContinue).toBe(true);
+
+    const stopped = {
+      ...legacy,
+      settings: { ...legacy.settings, autoContinue: false },
+    };
+    saveState(stopped);
+    expect(loadState().settings.autoContinue).toBe(false);
   });
 });

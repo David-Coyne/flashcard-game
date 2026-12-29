@@ -8,6 +8,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   muted: false,
   speakOnMiss: true,
   listeningSensitivity: 'aussie',
+  autoContinue: true,
 };
 
 export function createDefaultState(): AppState {
@@ -64,6 +65,7 @@ export function parseState(raw: unknown): AppState {
       muted: Boolean(data.settings?.muted),
       speakOnMiss: data.settings?.speakOnMiss !== false,
       listeningSensitivity: data.settings?.listeningSensitivity === 'strict' ? 'strict' : 'aussie',
+      autoContinue: data.settings?.autoContinue !== false,
     },
   };
 }

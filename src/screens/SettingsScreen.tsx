@@ -117,6 +117,15 @@ export function SettingsScreen({
           <span>Speak the word after the last try</span>
         </label>
 
+        <label className="toggle">
+          <input
+            type="checkbox"
+            checked={state.settings.autoContinue}
+            onChange={(event) => onSettings({ ...state.settings, autoContinue: event.target.checked })}
+          />
+          <span>Auto-continue to next 10 words</span>
+        </label>
+
         <div className="backup-row">
           <button type="button" className="btn btn-secondary" onClick={downloadBackup}>
             Export progress
