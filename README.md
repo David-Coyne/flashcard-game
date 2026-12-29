@@ -9,12 +9,12 @@ No backend is required. Progress stays in the browser.
 ## Play
 
 1. Open the home screen and tap **Rename** to enter each son's name.
-2. Tap **Play**. A cheerful 5-second countdown (**5 → 4 → 3 → 2 → 1**) warms up the microphone before Word 1. Tap **Skip** to start straight away.
+2. Tap **Play**. A cheerful 7-second countdown (**7 → 6 → 5 → 4 → 3 → 2 → 1**) warms up the microphone before Word 1. Tap **Skip** to start straight away.
 3. Listening starts during that countdown, so Word 1 is ready without a cold-start delay. The microphone stays on across attempts and flashcards until **Pause mic**.
 4. A correct reading shows a green tick straight away, including close Australian and early-reader pronunciations.
 5. Misses get a couple of goes (3 tries by default, or 2 in Settings). A finished wrong word, or a stable wrong guess, counts as a try. Sounding out the target still waits.
 6. After each set of 10 words, a short celebration appears and the next 10 start automatically. Tap **Home / Stop** to finish. Turn **Auto-continue to next 10 words** off in Settings if you prefer stopping after every 10.
-7. Every 20 correct words unlocks a bonus mini-game. Watch the **🎮 14/20** counter, then pick **Outback Jump** or **Star Blasters**, or skip back to reading.
+7. Every 20 correct words unlocks a bonus mini-game. Watch the **🎮 14/20** counter, then pick **Outback Jump** or **Star Blasters**, or skip back to reading. After **Keep Reading** or returning from the bonus picker, another 7-second warm-up countdown starts while the mic warms up muted, then listening unmutes as the next sight word appears.
 8. **Hear word** and the parent buttons **Got it ✓** / **Try again** work even without speech recognition.
 
 Listening defaults to Australian English (`en-AU`) with **Kid-friendly Aussie** matching. You can change the accent or switch to **Strict** matching in Settings. A live **Heard:** line shows what the browser picked up.
@@ -62,7 +62,7 @@ Drag the `dist` folder onto [Netlify Drop](https://app.netlify.com/drop).
 - On iPad or a phone, use **Share → Add to Home Screen** to open Sight Words like an app.
 - Use Chrome or Edge for the most reliable speech listening. Safari support varies, especially on iPad.
 - Allow microphone access when the browser asks.
-- After **Play**, the mic warms up during the 5-second countdown and then listening continues hands-free. Pause the mic if you need a quiet moment.
+- After **Play**, and again after a bonus mini-game, the mic warms up during the 7-second countdown and then listening continues hands-free. Pause the mic if you need a quiet moment. Repeated copies of a word the child just got right are ignored so they do not count as a miss on the next card.
 - If the room is noisy, use **Hear word** and the parent buttons, or switch Settings to **Strict** matching.
 
 ## Backup progress

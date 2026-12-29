@@ -1,4 +1,4 @@
-export const WARMUP_SECONDS = 5;
+export const WARMUP_SECONDS = 7;
 export const WARMUP_TICK_MS = 1000;
 export const SET_INTERMISSION_MS = 2000;
 export const SESSION_WORD_COUNT = 10;

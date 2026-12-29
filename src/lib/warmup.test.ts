@@ -81,22 +81,22 @@ class FakeRecognition implements RecognitionLike {
   }
 }
 
-describe('5-second warmup countdown lifecycle', () => {
-  it('starts at 5 and ticks down to Word 1 after five seconds', () => {
+describe('7-second warmup countdown lifecycle', () => {
+  it('starts at 7 and ticks down to Word 1 after seven seconds', () => {
     let state = startWarmupCountdown();
-    expect(WARMUP_SECONDS).toBe(5);
+    expect(WARMUP_SECONDS).toBe(7);
     expect(WARMUP_TICK_MS).toBe(1000);
-    expect(warmupDurationMs()).toBe(5000);
-    expect(state).toEqual({ status: 'counting', remaining: 5 });
+    expect(warmupDurationMs()).toBe(7000);
+    expect(state).toEqual({ status: 'counting', remaining: 7 });
     expect(isWarmupCounting(state)).toBe(true);
 
     const seen = [state.remaining];
-    for (let i = 0; i < 5; i += 1) {
+    for (let i = 0; i < 7; i += 1) {
       state = tickWarmupCountdown(state);
       if (state.status === 'counting') seen.push(state.remaining);
     }
 
-    expect(seen).toEqual([5, 4, 3, 2, 1]);
+    expect(seen).toEqual([7, 6, 5, 4, 3, 2, 1]);
     expect(state).toEqual({ status: 'complete', remaining: 0 });
     expect(isWarmupCounting(state)).toBe(false);
     expect(tickWarmupCountdown(state)).toEqual(state);
@@ -106,7 +106,7 @@ describe('5-second warmup countdown lifecycle', () => {
     let state = startWarmupCountdown();
     state = tickWarmupCountdown(state);
     state = tickWarmupCountdown(state);
-    expect(state.remaining).toBe(3);
+    expect(state.remaining).toBe(5);
     state = skipWarmupCountdown(state);
     expect(state).toEqual({ status: 'complete', remaining: 0 });
     expect(skipWarmupCountdown(state)).toEqual(state);
@@ -117,6 +117,19 @@ describe('5-second warmup countdown lifecycle', () => {
     expect(warmupMessage(true)).toBe('Get ready! Warming up the mic…');
     expect(warmupMessage(false)).toBe('Get ready!');
     expect(SET_INTERMISSION_MS).toBe(2000);
+  });
+
+  it('starts another 7-second countdown after returning from a bonus mini-game', () => {
+    const initial = startWarmupCountdown();
+    expect(initial.remaining).toBe(7);
+    let afterBonus = startWarmupCountdown();
+    const seen = [afterBonus.remaining];
+    for (let i = 0; i < 7; i += 1) {
+      afterBonus = tickWarmupCountdown(afterBonus);
+      if (afterBonus.status === 'counting') seen.push(afterBonus.remaining);
+    }
+    expect(seen).toEqual([7, 6, 5, 4, 3, 2, 1]);
+    expect(skipWarmupCountdown(startWarmupCountdown()).status).toBe('complete');
   });
 });
 
@@ -203,6 +216,35 @@ describe('soft-muted mic warmup during countdown', () => {
       createRecognition: () => null,
     });
     expect(controller?.isEnabled()).toBe(false);
+    stopPlayListening();
+  });
+
+  it('restarts muted warmup on the Keep Reading gesture after a bonus pause', () => {
+    const recognition = new FakeRecognition();
+    const heard: string[] = [];
+    const controller = beginPlayWarmup({
+      createRecognition: () => recognition,
+    });
+    attachPlayListening({ onHeard: (snapshot) => heard.push(snapshot.heard) }, 'en-AU');
+    controller?.unmute();
+    recognition.emitAccumulated(['find'], true);
+    expect(heard).toEqual(['find']);
+
+    controller?.pause();
+    expect(controller?.isPaused()).toBe(true);
+    expect(recognition.active).toBe(false);
+
+    const warmed = beginPlayWarmup({ createRecognition: () => recognition });
+    expect(warmed).toBe(controller);
+    expect(warmed?.isPaused()).toBe(false);
+    expect(warmed?.isMuted()).toBe(true);
+    expect(warmed?.isRunning()).toBe(true);
+    recognition.emitAccumulated(['find'], true);
+    expect(heard).toEqual(['find']);
+
+    warmed?.unmute();
+    recognition.emitAccumulated(['make'], true);
+    expect(heard).toEqual(['find', 'make']);
     stopPlayListening();
   });
 });

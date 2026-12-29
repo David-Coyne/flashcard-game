@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   classifySpeechResult,
   ContinuousListeningController,
+  isLeftoverPreviousSpeech,
+  isRepeatedCorrectWord,
   POST_ADVANCE_DEBOUNCE_MS,
   readRecognitionEvent,
   remainderAfterConsumed,
@@ -9,6 +11,7 @@ import {
   shouldHoldForSoundingOut,
   SUCCESS_ADVANCE_MS,
 } from './listening';
+import { createAttemptState, recordAttempt } from './attempts';
 import type { RecognitionLike, RecognitionResultEvent } from './speech';
 
 type FakeResult = {
@@ -382,6 +385,107 @@ describe('continuous listening lifecycle', () => {
     expect(heard[2]?.text).toBe('look');
     expect(heard[2]?.transcripts).toEqual(['look']);
     expect(heard.filter((item) => item.transcripts.includes('find'))).toHaveLength(1);
+    controller.disable();
+  });
+});
+
+describe('repeated correct-word leftovers', () => {
+  function advanceFromFind(controller: ContinuousListeningController) {
+    controller.mute();
+    controller.notifyCardAdvanced('find');
+    controller.unmute();
+  }
+
+  it('treats repeated Aussie or homophone copies of the previous correct word as leftovers', () => {
+    expect(isRepeatedCorrectWord('find', ['find'])).toBe(true);
+    expect(isRepeatedCorrectWord('find', ['find, find!'])).toBe(true);
+    expect(isRepeatedCorrectWord('find', ['find find'])).toBe(true);
+    expect(isRepeatedCorrectWord('two', ['to', 'too'])).toBe(true);
+    expect(isRepeatedCorrectWord('find', ['make'])).toBe(false);
+    expect(isRepeatedCorrectWord('find', ['find make'])).toBe(false);
+    expect(
+      isLeftoverPreviousSpeech(
+        { transcripts: ['find, find!'], heard: 'find, find!' },
+        'find',
+      ),
+    ).toBe(true);
+  });
+
+  it('ignores repeated previous-word copies in the same or next result without burning a try', () => {
+    const { recognition, heard, controller } = createHarness();
+    controller.enable();
+    recognition.emitAccumulated(['find'], true);
+    expect(heard).toHaveLength(1);
+    advanceFromFind(controller);
+
+    recognition.emitAccumulated(['find, find!'], false, 0);
+    recognition.emitAccumulated(['find find'], true, 0);
+    recognition.emitAccumulated(['find'], true);
+    recognition.emitAccumulated(['find'], false);
+    expect(heard).toHaveLength(1);
+
+    let attempts = createAttemptState(3);
+    for (const snapshot of heard.slice(1)) {
+      const decision = classifySpeechResult({
+        target: 'make',
+        transcripts: snapshot.transcripts,
+        isFinal: snapshot.isFinal,
+      });
+      if (decision === 'miss') attempts = recordAttempt(attempts, false).state;
+    }
+    expect(attempts.used).toBe(0);
+
+    recognition.emitAccumulated(['make'], false);
+    expect(heard).toHaveLength(2);
+    expect(heard[1]?.text).toBe('make');
+    expect(
+      classifySpeechResult({
+        target: 'make',
+        transcripts: heard[1]?.transcripts ?? [],
+        isFinal: false,
+      }),
+    ).toBe('match');
+    controller.disable();
+  });
+
+  it('still counts a genuinely different wrong word as a try on the new card', () => {
+    const { recognition, heard, controller } = createHarness();
+    controller.enable();
+    recognition.emitAccumulated(['find'], true);
+    advanceFromFind(controller);
+
+    recognition.emitAccumulated(['find'], true);
+    expect(heard).toHaveLength(1);
+
+    recognition.emitAccumulated(['look'], true);
+    expect(heard).toHaveLength(2);
+    expect(heard[1]?.text).toBe('look');
+    expect(
+      classifySpeechResult({
+        target: 'make',
+        transcripts: heard[1]?.transcripts ?? [],
+        isFinal: true,
+      }),
+    ).toBe('miss');
+    expect(recordAttempt(createAttemptState(3), false).state.used).toBe(1);
+    controller.disable();
+  });
+
+  it('ignores a trailing duplicate of the correct word after the next card appears', () => {
+    const { recognition, heard, controller } = createHarness();
+    controller.enable();
+    recognition.emitAccumulated(['find'], false);
+    advanceFromFind(controller);
+
+    recognition.emitAccumulatedEvent(0);
+    expect(heard).toHaveLength(1);
+
+    recognition.emitAccumulated(['find'], true);
+    expect(heard).toHaveLength(1);
+
+    recognition.emitAccumulated(['make'], true);
+    expect(heard).toHaveLength(2);
+    expect(heard[1]?.transcripts).toEqual(['make']);
     controller.disable();
   });
 });
