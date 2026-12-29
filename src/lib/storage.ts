@@ -1,5 +1,6 @@
+import { emptyMiniGameBests } from './bonus';
 import { createProfile } from './progress';
-import type { AppSettings, AppState, ChildProfile, ProfileId } from './types';
+import type { AppSettings, AppState, ChildProfile, MiniGameBests, ProfileId } from './types';
 import { STORAGE_KEY } from './types';
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -26,6 +27,17 @@ function isProfileId(value: string): value is ProfileId {
   return value === 'son1' || value === 'son2';
 }
 
+function sanitiseBests(raw: unknown, fallback: MiniGameBests): MiniGameBests {
+  if (!raw || typeof raw !== 'object') return { ...fallback };
+  const data = raw as Partial<MiniGameBests>;
+  return {
+    outbackJump: Number.isFinite(data.outbackJump) ? Math.max(0, Number(data.outbackJump)) : fallback.outbackJump,
+    starBlasters: Number.isFinite(data.starBlasters)
+      ? Math.max(0, Number(data.starBlasters))
+      : fallback.starBlasters,
+  };
+}
+
 function sanitiseProfile(id: ProfileId, raw: unknown, fallback: ChildProfile): ChildProfile {
   if (!raw || typeof raw !== 'object') return fallback;
   const data = raw as Partial<ChildProfile>;
@@ -45,6 +57,11 @@ function sanitiseProfile(id: ProfileId, raw: unknown, fallback: ChildProfile): C
       ...fallback.sessionStats,
       ...(data.sessionStats ?? {}),
     },
+    bonusCorrectTotal: Number.isFinite(data.bonusCorrectTotal)
+      ? Math.max(0, Number(data.bonusCorrectTotal))
+      : 0,
+    bonusRewardPending: Boolean(data.bonusRewardPending),
+    miniGameBests: sanitiseBests(data.miniGameBests, fallback.miniGameBests ?? emptyMiniGameBests()),
   };
 }
 

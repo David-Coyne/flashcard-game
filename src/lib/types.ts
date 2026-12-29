@@ -18,6 +18,13 @@ export interface SessionStats {
   lastPlayedAt?: string;
 }
 
+export type MiniGameId = 'outbackJump' | 'starBlasters';
+
+export interface MiniGameBests {
+  outbackJump: number;
+  starBlasters: number;
+}
+
 export interface ChildProfile {
   id: ProfileId;
   name: string;
@@ -29,6 +36,9 @@ export interface ChildProfile {
   bestStreak: number;
   words: Record<string, WordProgress>;
   sessionStats: SessionStats;
+  bonusCorrectTotal: number;
+  bonusRewardPending: boolean;
+  miniGameBests: MiniGameBests;
 }
 
 export interface AppSettings {

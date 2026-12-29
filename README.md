@@ -14,7 +14,8 @@ No backend is required. Progress stays in the browser.
 4. A correct reading shows a green tick straight away, including close Australian and early-reader pronunciations.
 5. Misses get a couple of goes (3 tries by default, or 2 in Settings). A finished wrong word, or a stable wrong guess, counts as a try. Sounding out the target still waits.
 6. After each set of 10 words, a short celebration appears and the next 10 start automatically. Tap **Home / Stop** to finish. Turn **Auto-continue to next 10 words** off in Settings if you prefer stopping after every 10.
-7. **Hear word** and the parent buttons **Got it ✓** / **Try again** work even without speech recognition.
+7. Every 20 correct words unlocks a bonus mini-game. Watch the **🎮 14/20** counter, then pick **Outback Jump** or **Star Blasters**, or skip back to reading.
+8. **Hear word** and the parent buttons **Got it ✓** / **Try again** work even without speech recognition.
 
 Listening defaults to Australian English (`en-AU`) with **Kid-friendly Aussie** matching. You can change the accent or switch to **Strict** matching in Settings. A live **Heard:** line shows what the browser picked up.
 

@@ -77,6 +77,12 @@ export function ProgressScreen({
                   <dd>{profile.sessionStats.sessions}</dd>
                 </div>
                 <div>
+                  <dt>Bonus game</dt>
+                  <dd>
+                    {profile.bonusRewardPending ? 20 : profile.bonusCorrectTotal % 20}/20
+                  </dd>
+                </div>
+                <div>
                   <dt>Correct</dt>
                   <dd>
                     {profile.sessionStats.wordsCorrect}/{profile.sessionStats.wordsAttempted}

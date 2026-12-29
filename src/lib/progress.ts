@@ -1,4 +1,5 @@
 import { LEVEL_COUNT, SIGHT_WORDS, TOTAL_WORDS, wordsForLevel } from '../data/sightWords';
+import { applyCorrectTowardBonus, emptyMiniGameBests } from './bonus';
 import { SESSION_WORD_COUNT } from './warmup';
 import type { ChildProfile, ProfileId, WordProgress } from './types';
 
@@ -27,6 +28,9 @@ export function createProfile(
       wordsAttempted: 0,
       wordsCorrect: 0,
     },
+    bonusCorrectTotal: 0,
+    bonusRewardPending: false,
+    miniGameBests: emptyMiniGameBests(),
   };
 }
 
@@ -56,6 +60,7 @@ export function cloneProfile(profile: ChildProfile): ChildProfile {
     ...profile,
     words: { ...profile.words },
     sessionStats: { ...profile.sessionStats },
+    miniGameBests: { ...(profile.miniGameBests ?? { outbackJump: 0, starBlasters: 0 }) },
   };
 }
 
@@ -81,6 +86,9 @@ export function markWordResult(
     next.bestStreak = Math.max(next.bestStreak, next.streak);
     next.stars += firstTry ? 2 : 1;
     next.sessionStats.wordsCorrect += 1;
+    const withBonus = applyCorrectTowardBonus(next);
+    next.bonusCorrectTotal = withBonus.bonusCorrectTotal;
+    next.bonusRewardPending = withBonus.bonusRewardPending;
   } else {
     next.words[key] = {
       status: current.status === 'mastered' ? 'mastered' : 'practice',

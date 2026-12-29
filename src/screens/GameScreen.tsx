@@ -3,6 +3,13 @@ import { LEVEL_TITLES } from '../data/sightWords';
 import { createAttemptState, encouragement, recordAttempt, remainingAttempts } from '../lib/attempts';
 import { playSuccessChime, playTryAgainTone, unlockAudio } from '../lib/audio';
 import {
+  bonusCounterLabel,
+  consumeBonusReward,
+  pauseMicForBonusGame,
+  recordMiniGameScore,
+  resumeMicAfterBonusGame,
+} from '../lib/bonus';
+import {
   classifySpeechResult,
   ContinuousListeningController,
   REVEAL_ADVANCE_MS,
@@ -30,7 +37,8 @@ import {
   speakWord,
   unlockSpeech,
 } from '../lib/speech';
-import type { AppSettings, ChildProfile } from '../lib/types';
+import type { AppSettings, ChildProfile, MiniGameId } from '../lib/types';
+import { BonusRewardScreen } from './BonusRewardScreen';
 import {
   SET_INTERMISSION_MS,
   SESSION_WORD_COUNT,
@@ -38,7 +46,16 @@ import {
   warmupMessage,
 } from '../lib/warmup';
 
-type Phase = 'warmup' | 'ready' | 'listening' | 'success' | 'retry' | 'reveal' | 'intermission' | 'done';
+type Phase =
+  | 'warmup'
+  | 'ready'
+  | 'listening'
+  | 'success'
+  | 'retry'
+  | 'reveal'
+  | 'intermission'
+  | 'bonus'
+  | 'done';
 
 interface GameScreenProps {
   profile: ChildProfile;
@@ -94,6 +111,8 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
   const setCorrectRef = useRef(setCorrect);
   const intermissionTimerRef = useRef<number | null>(null);
   const micBlockedRef = useRef(micBlocked);
+  const pendingBonusRef = useRef(profile.bonusRewardPending);
+  const bonusMicResumeRef = useRef(false);
 
   wordRef.current = word;
   settingsRef.current = settings;
@@ -292,7 +311,8 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
       currentPhase === 'reveal' ||
       currentPhase === 'done' ||
       currentPhase === 'warmup' ||
-      currentPhase === 'intermission'
+      currentPhase === 'intermission' ||
+      currentPhase === 'bonus'
     ) {
       return;
     }
@@ -388,7 +408,47 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     setMessage(readyMessage(speechSupported));
   }
 
+  function startBonusReward() {
+    busyRef.current = false;
+    lastFinalRef.current = '';
+    clearStableMissTimer();
+    bonusMicResumeRef.current = pauseMicForBonusGame(controllerRef.current, micOnRef.current);
+    setHeard('');
+    heardRef.current = '';
+    setPhase('bonus');
+    phaseRef.current = 'bonus';
+  }
+
+  function finishBonusReward(gameId: MiniGameId | null, score: number) {
+    pendingBonusRef.current = false;
+    onProfileChange((current) => {
+      const consumed = consumeBonusReward(current);
+      if (!gameId) return consumed;
+      return recordMiniGameScore(consumed, gameId, score).profile;
+    });
+    profileRef.current = consumeBonusReward(profileRef.current);
+    const shouldResume = bonusMicResumeRef.current;
+    bonusMicResumeRef.current = false;
+    if (resumeMicAfterBonusGame(controllerRef.current, shouldResume)) {
+      micOnRef.current = true;
+      setMicOn(true);
+    }
+    advanceAfterCard();
+  }
+
   function goNext() {
+    busyRef.current = false;
+    lastFinalRef.current = '';
+    clearStableMissTimer();
+    stableMissKeyRef.current = '';
+    if (pendingBonusRef.current || profileRef.current.bonusRewardPending) {
+      startBonusReward();
+      return;
+    }
+    advanceAfterCard();
+  }
+
+  function advanceAfterCard() {
     busyRef.current = false;
     lastFinalRef.current = '';
     clearStableMissTimer();
@@ -433,7 +493,8 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
       phaseRef.current === 'success' ||
       phaseRef.current === 'reveal' ||
       phaseRef.current === 'warmup' ||
-      phaseRef.current === 'intermission'
+      phaseRef.current === 'intermission' ||
+      phaseRef.current === 'bonus'
     ) {
       return;
     }
@@ -446,7 +507,12 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     setSessionCorrect((value) => value + 1);
     setSetCorrect((value) => value + 1);
     setCorrectRef.current += 1;
-    onProfileChange((current) => markWordResult(current, wordRef.current, true, firstTry));
+    onProfileChange((current) => {
+      const next = markWordResult(current, wordRef.current, true, firstTry);
+      pendingBonusRef.current = next.bonusRewardPending;
+      profileRef.current = next;
+      return next;
+    });
     void unlockMedia();
     void playSuccessChime(settingsRef.current.muted);
   }
@@ -457,7 +523,8 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
       phaseRef.current === 'success' ||
       phaseRef.current === 'reveal' ||
       phaseRef.current === 'warmup' ||
-      phaseRef.current === 'intermission'
+      phaseRef.current === 'intermission' ||
+      phaseRef.current === 'bonus'
     ) {
       return;
     }
@@ -499,7 +566,8 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
       currentPhase === 'reveal' ||
       currentPhase === 'done' ||
       currentPhase === 'warmup' ||
-      currentPhase === 'intermission'
+      currentPhase === 'intermission' ||
+      currentPhase === 'bonus'
     ) {
       return;
     }
@@ -558,7 +626,8 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
         currentPhase === 'reveal' ||
         currentPhase === 'done' ||
         currentPhase === 'warmup' ||
-        currentPhase === 'intermission'
+        currentPhase === 'intermission' ||
+        currentPhase === 'bonus'
       ) {
         return;
       }
@@ -631,6 +700,17 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     startRound({ keepWarmMic: false });
   }
 
+  if (phase === 'bonus') {
+    return (
+      <BonusRewardScreen
+        profile={profile}
+        muted={settings.muted}
+        onSkip={() => finishBonusReward(null, 0)}
+        onKeepReading={(gameId, score) => finishBonusReward(gameId, score)}
+      />
+    );
+  }
+
   if (phase === 'done') {
     return (
       <main className="screen game-screen done-screen">
@@ -678,6 +758,7 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
             <span className="level-short">L{profile.currentLevel}</span>
           </span>
           <span>★ {profile.stars}</span>
+          <span className="stat-bonus">{bonusCounterLabel(profile)}</span>
           <span className="stat-streak">Streak {profile.streak}</span>
         </div>
       </header>

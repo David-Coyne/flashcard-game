@@ -102,6 +102,9 @@ describe('two-profile persistence', () => {
       wordsAttempted: 0,
       wordsCorrect: 0,
     });
+    expect(state.profiles.son1.bonusCorrectTotal).toBe(0);
+    expect(state.profiles.son1.bonusRewardPending).toBe(false);
+    expect(state.profiles.son1.miniGameBests).toEqual({ outbackJump: 0, starBlasters: 0 });
     expect(state.profiles.son2).toEqual(son2Before);
     expect(state.profiles.son2.name).toBe('Ned');
     expect(state.profiles.son2.words.mum.status).toBe('mastered');
