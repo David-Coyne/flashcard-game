@@ -7,6 +7,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   maxAttempts: 3,
   muted: false,
   speakOnMiss: true,
+  listeningSensitivity: 'aussie',
 };
 
 export function createDefaultState(): AppState {
@@ -62,6 +63,7 @@ export function parseState(raw: unknown): AppState {
       maxAttempts: data.settings?.maxAttempts === 2 ? 2 : 3,
       muted: Boolean(data.settings?.muted),
       speakOnMiss: data.settings?.speakOnMiss !== false,
+      listeningSensitivity: data.settings?.listeningSensitivity === 'strict' ? 'strict' : 'aussie',
     },
   };
 }

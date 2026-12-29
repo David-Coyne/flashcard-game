@@ -21,6 +21,7 @@ describe('two-profile persistence', () => {
     expect(state.profiles.son2.name).toBe('Son 2');
     expect(state.settings.locale).toBe('en-AU');
     expect(state.settings.maxAttempts).toBe(3);
+    expect(state.settings.listeningSensitivity).toBe('aussie');
   });
 
   it('keeps mastery, practice words, and stats isolated per child', () => {
@@ -62,5 +63,23 @@ describe('two-profile persistence', () => {
     expect(imported.profiles.son1.words.mum.status).toBe('mastered');
     expect(imported.profiles.son2.words.mum).toBeUndefined();
     expect(localStorage.getItem(STORAGE_KEY)).toBeTruthy();
+  });
+
+  it('defaults missing listening sensitivity to kid-friendly Aussie and persists Strict', () => {
+    const legacy = createDefaultState();
+    const parsed = importState(
+      JSON.stringify({
+        ...legacy,
+        settings: { locale: 'en-AU', maxAttempts: 3, muted: false, speakOnMiss: true },
+      }),
+    );
+    expect(parsed.settings.listeningSensitivity).toBe('aussie');
+
+    const strict = {
+      ...legacy,
+      settings: { ...legacy.settings, listeningSensitivity: 'strict' as const },
+    };
+    saveState(strict);
+    expect(loadState().settings.listeningSensitivity).toBe('strict');
   });
 });

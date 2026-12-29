@@ -12,6 +12,7 @@ export interface RecognitionLike {
 }
 
 export interface RecognitionResultEvent {
+  resultIndex?: number;
   results: ArrayLike<{
     isFinal: boolean;
     length: number;
@@ -20,6 +21,9 @@ export interface RecognitionResultEvent {
 }
 
 type RecognitionCtor = new () => RecognitionLike;
+
+export const DEFAULT_SPEECH_LOCALE = 'en-AU';
+export const SPEECH_MAX_ALTERNATIVES = 10;
 
 export function getSpeechRecognitionCtor(): RecognitionCtor | null {
   const speechWindow = window as typeof window & {
@@ -33,25 +37,57 @@ export function isSpeechRecognitionSupported(): boolean {
   return getSpeechRecognitionCtor() !== null;
 }
 
+export function configureRecognition(recognition: RecognitionLike, locale = DEFAULT_SPEECH_LOCALE): void {
+  recognition.lang = locale || DEFAULT_SPEECH_LOCALE;
+  recognition.continuous = true;
+  recognition.interimResults = true;
+  recognition.maxAlternatives = SPEECH_MAX_ALTERNATIVES;
+}
+
+export function createConfiguredRecognition(locale = DEFAULT_SPEECH_LOCALE): RecognitionLike | null {
+  const Ctor = getSpeechRecognitionCtor();
+  if (!Ctor) return null;
+  const recognition = new Ctor();
+  configureRecognition(recognition, locale);
+  return recognition;
+}
+
 export function unlockSpeech(): void {
   if (!('speechSynthesis' in window)) return;
   window.speechSynthesis.getVoices();
 }
 
-export function speakWord(word: string, locale: string): void {
-  if (!('speechSynthesis' in window)) return;
+export function isSpeechSynthesisSpeaking(): boolean {
+  return 'speechSynthesis' in window && window.speechSynthesis.speaking;
+}
+
+export function speakWord(word: string, locale: string): Promise<void> {
+  if (!('speechSynthesis' in window)) return Promise.resolve();
   unlockSpeech();
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(word);
-  utterance.lang = locale;
+  utterance.lang = locale || DEFAULT_SPEECH_LOCALE;
   utterance.rate = 0.86;
   utterance.pitch = 1.05;
   const voices = window.speechSynthesis.getVoices();
   const match =
     voices.find((voice) => voice.lang === locale) ??
-    voices.find((voice) => voice.lang.toLowerCase().startsWith(locale.slice(0, 2).toLowerCase()));
+    voices.find((voice) => voice.lang.toLowerCase().startsWith((locale || DEFAULT_SPEECH_LOCALE).slice(0, 2).toLowerCase()));
   if (match) utterance.voice = match;
-  window.speechSynthesis.speak(utterance);
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve();
+    };
+    const timer = window.setTimeout(finish, Math.max(1800, word.length * 280));
+    utterance.onend = finish;
+    utterance.onerror = finish;
+    window.speechSynthesis.speak(utterance);
+  });
 }
 
 export function listenOnce(locale: string, timeoutMs = 6000): Promise<string[]> {
@@ -62,10 +98,8 @@ export function listenOnce(locale: string, timeoutMs = 6000): Promise<string[]> 
 
   return new Promise((resolve, reject) => {
     const recognition = new Ctor();
-    recognition.lang = locale;
+    configureRecognition(recognition, locale);
     recognition.continuous = false;
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 5;
 
     let settled = false;
     const transcripts: string[] = [];
@@ -89,7 +123,8 @@ export function listenOnce(locale: string, timeoutMs = 6000): Promise<string[]> 
     const timer = window.setTimeout(() => finish(new Error('Listening timed out.')), timeoutMs);
 
     recognition.onresult = (event) => {
-      for (let i = 0; i < event.results.length; i += 1) {
+      const fromIndex = event.resultIndex ?? 0;
+      for (let i = fromIndex; i < event.results.length; i += 1) {
         const result = event.results[i];
         for (let j = 0; j < result.length; j += 1) {
           const text = result[j]?.transcript?.trim();

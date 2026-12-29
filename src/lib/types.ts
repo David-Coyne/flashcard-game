@@ -2,6 +2,8 @@ export type ProfileId = 'son1' | 'son2';
 
 export type WordStatus = 'unseen' | 'mastered' | 'practice';
 
+export type ListeningSensitivity = 'aussie' | 'strict';
+
 export interface WordProgress {
   status: WordStatus;
   correctCount: number;
@@ -34,6 +36,7 @@ export interface AppSettings {
   maxAttempts: 2 | 3;
   muted: boolean;
   speakOnMiss: boolean;
+  listeningSensitivity: ListeningSensitivity;
 }
 
 export interface AppState {
