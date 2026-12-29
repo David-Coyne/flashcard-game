@@ -115,6 +115,10 @@ export function renameProfile(profile: ChildProfile, name: string): ChildProfile
   return next;
 }
 
+export function resetProfile(profile: ChildProfile): ChildProfile {
+  return createProfile(profile.id, profile.name, profile.avatar, profile.color);
+}
+
 export function pickSessionWords(profile: ChildProfile, count = 10): string[] {
   const levelWords = [...wordsForLevel(profile.currentLevel)];
   const practice = levelWords.filter((word) => getWordProgress(profile, word).status === 'practice');

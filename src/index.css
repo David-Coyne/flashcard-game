@@ -478,7 +478,7 @@ h1 {
   color: white;
   font-size: clamp(2.6rem, 8vw, 4.2rem);
   box-shadow: 0 10px 24px rgba(31, 157, 85, 0.28);
-  animation: pop 0.45s ease;
+  animation: pop 0.28s ease;
   animation-fill-mode: both;
 }
 
@@ -608,6 +608,12 @@ h1 {
   width: 100%;
 }
 
+.progress-screen .reset-progress {
+  max-width: none;
+  width: 100%;
+  margin: 20px 0 0;
+}
+
 .toggle {
   display: flex !important;
   align-items: center;
@@ -625,6 +631,63 @@ h1 {
 .notice {
   font-weight: 800;
   color: var(--teal);
+}
+
+.reset-section {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 2px solid var(--line);
+}
+
+.reset-section h2,
+.reset-card h3 {
+  margin: 0 0 8px;
+}
+
+.reset-section .lede,
+.reset-progress .lede {
+  margin-left: 0;
+  margin-right: 0;
+  text-align: left;
+}
+
+.reset-list {
+  display: grid;
+  gap: 12px;
+}
+
+.reset-card {
+  background: #fff7ea;
+  border: 2px solid var(--line);
+  border-radius: 20px;
+  padding: 14px;
+}
+
+.reset-card p {
+  margin: 0 0 10px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.reset-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.reset-actions .btn {
+  min-height: 48px;
+}
+
+.btn-reset {
+  background: #fff;
+  color: #9b2f24;
+  border: 2px solid #e3b2ab;
+}
+
+.btn-danger {
+  background: #c4493a;
+  color: white;
 }
 
 .done-screen {

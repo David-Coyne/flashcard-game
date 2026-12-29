@@ -1,15 +1,23 @@
 import { useRef, useState } from 'react';
 import { exportState, importState } from '../lib/storage';
-import { LOCALES, type AppSettings, type AppState } from '../lib/types';
+import { LOCALES, type AppSettings, type AppState, type ProfileId } from '../lib/types';
+import { ResetAccountControls } from './ResetAccountControls';
 
 interface SettingsScreenProps {
   state: AppState;
   onBack: () => void;
   onSettings: (settings: AppSettings) => void;
   onImport: (state: AppState) => void;
+  onResetProfile: (id: ProfileId) => void;
 }
 
-export function SettingsScreen({ state, onBack, onSettings, onImport }: SettingsScreenProps) {
+export function SettingsScreen({
+  state,
+  onBack,
+  onSettings,
+  onImport,
+  onResetProfile,
+}: SettingsScreenProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState('');
 
@@ -129,6 +137,14 @@ export function SettingsScreen({ state, onBack, onSettings, onImport }: Settings
           />
         </div>
         {notice && <p className="notice">{notice}</p>}
+
+        <ResetAccountControls
+          state={state}
+          onReset={(id) => {
+            onResetProfile(id);
+            setNotice(`${state.profiles[id].name} is back at Level 1.`);
+          }}
+        />
       </section>
     </main>
   );

@@ -4,7 +4,9 @@ import {
   ContinuousListeningController,
   POST_ADVANCE_DEBOUNCE_MS,
   readRecognitionEvent,
+  remainderAfterConsumed,
   RESTART_DELAY_MS,
+  shouldHoldForSoundingOut,
   SUCCESS_ADVANCE_MS,
 } from './listening';
 import type { RecognitionLike, RecognitionResultEvent } from './speech';
@@ -232,8 +234,8 @@ describe('continuous listening lifecycle', () => {
     expect(heard).toHaveLength(2);
     expect(heard[1]?.text).toBe('look');
     expect(POST_ADVANCE_DEBOUNCE_MS).toBeLessThanOrEqual(150);
-    expect(SUCCESS_ADVANCE_MS).toBeGreaterThanOrEqual(650);
-    expect(SUCCESS_ADVANCE_MS).toBeLessThanOrEqual(700);
+    expect(SUCCESS_ADVANCE_MS).toBeGreaterThanOrEqual(450);
+    expect(SUCCESS_ADVANCE_MS).toBeLessThanOrEqual(500);
     controller.disable();
   });
 
@@ -268,6 +270,73 @@ describe('continuous listening lifecycle', () => {
     recognition.emitError('not-allowed');
     expect(controller.isEnabled()).toBe(false);
     expect(fatals).toEqual(['not-allowed']);
+  });
+
+  it('ticks the next word when the same resultIndex grows from find to find make', () => {
+    const { recognition, heard, controller } = createHarness();
+    controller.enable();
+    recognition.emitAccumulated(['find'], false);
+    expect(heard).toHaveLength(1);
+
+    controller.mute();
+    controller.notifyCardAdvanced('find');
+    controller.unmute();
+
+    recognition.emitAccumulated(['find make'], false, 0);
+    expect(heard).toHaveLength(2);
+    expect(heard[1]?.text).toBe('make');
+    expect(heard[1]?.transcripts).toEqual(['make']);
+    expect(classifySpeechResult({
+      target: 'make',
+      transcripts: heard[1]?.transcripts ?? [],
+      isFinal: false,
+    })).toBe('match');
+    controller.disable();
+  });
+
+  it('replays a next-word utterance spoken during the success mute', () => {
+    const { recognition, heard, controller } = createHarness();
+    controller.enable();
+    recognition.emitAccumulated(['find'], false);
+    controller.mute();
+    recognition.emitAccumulated(['find make'], false, 0);
+    expect(heard).toHaveLength(1);
+
+    controller.notifyCardAdvanced('find');
+    controller.unmute();
+    expect(heard).toHaveLength(2);
+    expect(heard[1]?.text).toBe('make');
+    expect(heard[1]?.transcripts).toEqual(['make']);
+    controller.disable();
+  });
+
+  it('does not leak the previous word or double-trigger on rapid back-to-back cards', () => {
+    const { recognition, heard, controller } = createHarness();
+    controller.enable();
+    recognition.emitAccumulated(['find'], false);
+    controller.mute();
+    controller.notifyCardAdvanced('find');
+    controller.unmute();
+
+    recognition.emitAccumulatedEvent(0);
+    expect(heard).toHaveLength(1);
+
+    recognition.emitAccumulated(['find make'], false, 0);
+    expect(heard).toHaveLength(2);
+    expect(heard[1]?.transcripts).toEqual(['make']);
+
+    controller.mute();
+    controller.notifyCardAdvanced('make');
+    controller.unmute();
+    recognition.emitAccumulated(['find make'], false, 0);
+    expect(heard).toHaveLength(2);
+
+    recognition.emitAccumulated(['find make look'], false, 0);
+    expect(heard).toHaveLength(3);
+    expect(heard[2]?.text).toBe('look');
+    expect(heard[2]?.transcripts).toEqual(['look']);
+    expect(heard.filter((item) => item.transcripts.includes('find'))).toHaveLength(1);
+    controller.disable();
   });
 });
 
@@ -353,6 +422,40 @@ describe('speech result decisions', () => {
     expect(readRecognitionEvent(event, { minResultIndex: 1 }).transcripts).toEqual(['look']);
     expect(readRecognitionEvent({ ...event, resultIndex: 1 }).transcripts).toEqual(['look']);
     expect(readRecognitionEvent({ ...event, resultIndex: 1 }).heard).toBe('look');
+  });
+
+  it('strips a consumed prefix so an extended interim result yields only the new word', () => {
+    expect(remainderAfterConsumed('find make', 'find')).toBe('make');
+    expect(remainderAfterConsumed('find', 'find')).toBe('');
+    const snapshot = readRecognitionEvent(
+      {
+        resultIndex: 0,
+        results: [
+          {
+            isFinal: false,
+            length: 1,
+            0: { transcript: 'find make' },
+          },
+        ],
+      },
+      { consumedResultIndex: 0, consumedHeard: 'find', consumedPrefixes: ['find'] },
+    );
+    expect(snapshot.transcripts).toEqual(['make']);
+    expect(snapshot.heard).toBe('make');
+    expect(
+      classifySpeechResult({
+        target: 'make',
+        transcripts: snapshot.transcripts,
+        isFinal: false,
+      }),
+    ).toBe('match');
+  });
+
+  it('holds a miss while a child is still sounding out the target word', () => {
+    expect(shouldHoldForSoundingOut('find', ['fi'])).toBe(true);
+    expect(shouldHoldForSoundingOut('find', ['fin'])).toBe(true);
+    expect(shouldHoldForSoundingOut('find', ['funny'])).toBe(false);
+    expect(shouldHoldForSoundingOut('because', ['be'])).toBe(true);
   });
 
   it('ignores speech while paused, muted, or cooling down', () => {

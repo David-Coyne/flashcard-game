@@ -6,15 +6,23 @@ import {
   practiceWords,
 } from '../lib/progress';
 import type { AppState, ProfileId } from '../lib/types';
+import { ResetAccountControls } from './ResetAccountControls';
 
 interface ProgressScreenProps {
   state: AppState;
   onBack: () => void;
   onLevelChange: (id: ProfileId, level: number) => void;
   onPlay: (id: ProfileId) => void;
+  onResetProfile: (id: ProfileId) => void;
 }
 
-export function ProgressScreen({ state, onBack, onLevelChange, onPlay }: ProgressScreenProps) {
+export function ProgressScreen({
+  state,
+  onBack,
+  onLevelChange,
+  onPlay,
+  onResetProfile,
+}: ProgressScreenProps) {
   return (
     <main className="screen progress-screen">
       <header className="hero compact">
@@ -125,6 +133,10 @@ export function ProgressScreen({ state, onBack, onLevelChange, onPlay }: Progres
             </article>
           );
         })}
+      </section>
+
+      <section className="settings-card reset-progress">
+        <ResetAccountControls state={state} onReset={onResetProfile} />
       </section>
     </main>
   );

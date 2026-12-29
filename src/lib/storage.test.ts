@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { markWordResult } from './progress';
+import { markWordResult, resetProfile, startSession } from './progress';
 import {
   createDefaultState,
   exportState,
@@ -63,6 +63,47 @@ describe('two-profile persistence', () => {
     expect(imported.profiles.son1.words.mum.status).toBe('mastered');
     expect(imported.profiles.son2.words.mum).toBeUndefined();
     expect(localStorage.getItem(STORAGE_KEY)).toBeTruthy();
+  });
+
+  it('resets one profile to Level 1 without touching the other boy or the kept name and avatar', () => {
+    let state = createDefaultState();
+    state = updateProfile(state, 'son1', (profile) =>
+      startSession({
+        ...markWordResult(profile, 'the', true, true),
+        name: 'Ari',
+        avatar: '🦊',
+        currentLevel: 4,
+        stars: 12,
+        streak: 5,
+        bestStreak: 7,
+      }),
+    );
+    state = updateProfile(state, 'son1', (profile) => markWordResult(profile, 'said', false, false));
+    state = updateProfile(state, 'son2', (profile) => ({
+      ...markWordResult(profile, 'mum', true, true),
+      name: 'Ned',
+      currentLevel: 3,
+    }));
+
+    const son2Before = state.profiles.son2;
+    state = updateProfile(state, 'son1', resetProfile);
+
+    expect(state.profiles.son1.name).toBe('Ari');
+    expect(state.profiles.son1.avatar).toBe('🦊');
+    expect(state.profiles.son1.color).toBe('#0f9d8e');
+    expect(state.profiles.son1.currentLevel).toBe(1);
+    expect(state.profiles.son1.stars).toBe(0);
+    expect(state.profiles.son1.streak).toBe(0);
+    expect(state.profiles.son1.bestStreak).toBe(0);
+    expect(state.profiles.son1.words).toEqual({});
+    expect(state.profiles.son1.sessionStats).toEqual({
+      sessions: 0,
+      wordsAttempted: 0,
+      wordsCorrect: 0,
+    });
+    expect(state.profiles.son2).toEqual(son2Before);
+    expect(state.profiles.son2.name).toBe('Ned');
+    expect(state.profiles.son2.words.mum.status).toBe('mastered');
   });
 
   it('defaults missing listening sensitivity to kid-friendly Aussie and persists Strict', () => {

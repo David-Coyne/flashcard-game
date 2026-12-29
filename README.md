@@ -12,7 +12,7 @@ No backend is required. Progress stays in the browser.
 2. Tap **Play**.
 3. The child taps **Mic On** once. The microphone stays on across attempts and flashcards until **Pause mic**.
 4. A correct reading shows a green tick straight away, including close Australian and early-reader pronunciations.
-5. Misses get a couple of goes (3 tries by default, or 2 in Settings). Only a finished wrong word counts as a try.
+5. Misses get a couple of goes (3 tries by default, or 2 in Settings). A finished wrong word, or a stable wrong guess, counts as a try. Sounding out the target still waits.
 6. **Hear word** and the parent buttons **Got it ✓** / **Try again** work even without speech recognition.
 
 Listening defaults to Australian English (`en-AU`) with **Kid-friendly Aussie** matching. You can change the accent or switch to **Strict** matching in Settings. A live **Heard:** line shows what the browser picked up.
@@ -66,3 +66,5 @@ Drag the `dist` folder onto [Netlify Drop](https://app.netlify.com/drop).
 ## Backup progress
 
 Open **Settings** → **Export progress** to download a JSON file. Use **Import progress** on another device to restore both profiles.
+
+To start one boy again from Level 1, open **Settings** or **Parent progress** and use **Reset** for that child. Confirm the reset to clear his mastered words, tricky words, stars, streaks, and session stats. His name and avatar stay the same, and the other account is unchanged.
