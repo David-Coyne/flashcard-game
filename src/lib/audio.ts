@@ -70,3 +70,26 @@ export async function playTryAgainTone(muted: boolean): Promise<void> {
   tone(ctx, 392, now, 0.14, 0.08);
   tone(ctx, 349.23, now + 0.12, 0.18, 0.08);
 }
+
+export async function playMiniGameSound(
+  kind: 'jump' | 'star' | 'shoot' | 'hit' | 'unlock',
+  muted: boolean,
+): Promise<void> {
+  if (muted) return;
+  await unlockAudio();
+  const ctx = getContext();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  if (kind === 'jump') tone(ctx, 520, now, 0.1, 0.08);
+  if (kind === 'star') {
+    tone(ctx, 784, now, 0.1, 0.09);
+    tone(ctx, 988, now + 0.08, 0.12, 0.09);
+  }
+  if (kind === 'shoot') tone(ctx, 660, now, 0.06, 0.05);
+  if (kind === 'hit') tone(ctx, 220, now, 0.16, 0.08);
+  if (kind === 'unlock') {
+    tone(ctx, 523.25, now, 0.12, 0.1);
+    tone(ctx, 659.25, now + 0.1, 0.12, 0.1);
+    tone(ctx, 783.99, now + 0.2, 0.2, 0.12);
+  }
+}

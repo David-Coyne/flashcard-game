@@ -1,4 +1,6 @@
 import { LEVEL_COUNT, SIGHT_WORDS, TOTAL_WORDS, wordsForLevel } from '../data/sightWords';
+import { applyCorrectTowardBonus, emptyMiniGameBests } from './bonus';
+import { SESSION_WORD_COUNT } from './warmup';
 import type { ChildProfile, ProfileId, WordProgress } from './types';
 
 export function emptyWordProgress(): WordProgress {
@@ -26,6 +28,9 @@ export function createProfile(
       wordsAttempted: 0,
       wordsCorrect: 0,
     },
+    bonusCorrectTotal: 0,
+    bonusRewardPending: false,
+    miniGameBests: emptyMiniGameBests(),
   };
 }
 
@@ -55,6 +60,7 @@ export function cloneProfile(profile: ChildProfile): ChildProfile {
     ...profile,
     words: { ...profile.words },
     sessionStats: { ...profile.sessionStats },
+    miniGameBests: { ...(profile.miniGameBests ?? { outbackJump: 0, starBlasters: 0 }) },
   };
 }
 
@@ -80,6 +86,9 @@ export function markWordResult(
     next.bestStreak = Math.max(next.bestStreak, next.streak);
     next.stars += firstTry ? 2 : 1;
     next.sessionStats.wordsCorrect += 1;
+    const withBonus = applyCorrectTowardBonus(next);
+    next.bonusCorrectTotal = withBonus.bonusCorrectTotal;
+    next.bonusRewardPending = withBonus.bonusRewardPending;
   } else {
     next.words[key] = {
       status: current.status === 'mastered' ? 'mastered' : 'practice',
@@ -119,7 +128,7 @@ export function resetProfile(profile: ChildProfile): ChildProfile {
   return createProfile(profile.id, profile.name, profile.avatar, profile.color);
 }
 
-export function pickSessionWords(profile: ChildProfile, count = 10): string[] {
+export function pickSessionWords(profile: ChildProfile, count = SESSION_WORD_COUNT): string[] {
   const levelWords = [...wordsForLevel(profile.currentLevel)];
   const practice = levelWords.filter((word) => getWordProgress(profile, word).status === 'practice');
   const unseen = levelWords.filter((word) => getWordProgress(profile, word).status === 'unseen');
@@ -127,6 +136,55 @@ export function pickSessionWords(profile: ChildProfile, count = 10): string[] {
 
   const queue = [...shuffle(practice), ...shuffle(unseen), ...shuffle(mastered)];
   return queue.slice(0, Math.min(count, queue.length));
+}
+
+export function allWordsMastered(profile: ChildProfile): boolean {
+  return masteredCount(profile) >= TOTAL_WORDS;
+}
+
+export function levelFullySeen(profile: ChildProfile, level = profile.currentLevel): boolean {
+  return wordsForLevel(level).every((word) => getWordProgress(profile, word).status !== 'unseen');
+}
+
+export function advanceCompletedLevels(profile: ChildProfile): ChildProfile {
+  let next = maybeAdvanceLevel(profile);
+  while (
+    next.currentLevel < LEVEL_COUNT &&
+    (levelMasteredCount(next, next.currentLevel) >= wordsForLevel(next.currentLevel).length ||
+      levelFullySeen(next, next.currentLevel))
+  ) {
+    next = setProfileLevel(next, next.currentLevel + 1);
+  }
+  return next;
+}
+
+export interface NextSessionBatch {
+  profile: ChildProfile;
+  words: string[];
+  finishedAll: boolean;
+}
+
+export function prepareNextSessionBatch(
+  profile: ChildProfile,
+  count = SESSION_WORD_COUNT,
+): NextSessionBatch {
+  if (allWordsMastered(profile)) {
+    return { profile, words: [], finishedAll: true };
+  }
+
+  const advanced = advanceCompletedLevels(profile);
+  const words = pickSessionWords(advanced, count);
+  if (words.length === 0) {
+    return { profile: advanced, words: [], finishedAll: true };
+  }
+  return { profile: advanced, words, finishedAll: false };
+}
+
+export function shouldAutoContinue(
+  autoContinue: boolean,
+  profile: ChildProfile,
+): boolean {
+  return autoContinue && !allWordsMastered(profile);
 }
 
 export function maybeAdvanceLevel(profile: ChildProfile): ChildProfile {
