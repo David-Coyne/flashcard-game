@@ -1,10 +1,19 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { LEVEL_TITLES } from '../data/sightWords';
 import { createAttemptState, encouragement, recordAttempt, remainingAttempts } from '../lib/attempts';
 import { playSuccessChime, playTryAgainTone, unlockAudio } from '../lib/audio';
-import { speechMatches } from '../lib/matching';
+import {
+  classifySpeechResult,
+  ContinuousListeningController,
+  type RecognitionSnapshot,
+} from '../lib/listening';
+import {
+  isSpeechRecognitionSupported,
+  isSpeechSynthesisSpeaking,
+  speakWord,
+  unlockSpeech,
+} from '../lib/speech';
 import { markWordResult, maybeAdvanceLevel, pickSessionWords } from '../lib/progress';
-import { isSpeechRecognitionSupported, listenOnce, speakWord, unlockSpeech } from '../lib/speech';
 import type { AppSettings, ChildProfile } from '../lib/types';
 
 type Phase = 'ready' | 'listening' | 'success' | 'retry' | 'reveal' | 'done';
@@ -18,8 +27,12 @@ interface GameScreenProps {
 
 function readyMessage(speechSupported: boolean): string {
   return speechSupported
-    ? 'Tap the microphone and say the word.'
+    ? 'Tap Mic On and say the word. The microphone stays on until you pause it.'
     : 'Listening is off here. Use Hear word or parent help.';
+}
+
+function listeningMessage(): string {
+  return 'Mic On (Listening…)';
 }
 
 export function GameScreen({ profile, settings, onExit, onProfileChange }: GameScreenProps) {
@@ -31,10 +44,30 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
   const [message, setMessage] = useState(() => readyMessage(speechSupported));
   const [heard, setHeard] = useState('');
   const [sessionCorrect, setSessionCorrect] = useState(0);
+  const [micOn, setMicOn] = useState(false);
 
   const word = queue[index] ?? '';
   const triesLeft = remainingAttempts(attempts);
   const wordChars = Math.max(word.replace(/[^A-Za-z]/g, '').length, 1);
+
+  const wordRef = useRef(word);
+  const settingsRef = useRef(settings);
+  const phaseRef = useRef(phase);
+  const attemptsRef = useRef(attempts);
+  const micOnRef = useRef(micOn);
+  const busyRef = useRef(false);
+  const lastFinalRef = useRef('');
+  const controllerRef = useRef<ContinuousListeningController | null>(null);
+  const indexRef = useRef(index);
+  const queueRef = useRef(queue);
+
+  wordRef.current = word;
+  settingsRef.current = settings;
+  phaseRef.current = phase;
+  attemptsRef.current = attempts;
+  micOnRef.current = micOn;
+  indexRef.current = index;
+  queueRef.current = queue;
 
   useEffect(() => {
     const words = pickSessionWords(profile, 10);
@@ -48,6 +81,38 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
   }, []);
 
   useEffect(() => {
+    const controller = new ContinuousListeningController(
+      {
+        onHeard: (snapshot) => {
+          void handleHeard(snapshot);
+        },
+        onFatalError: (error) => {
+          micOnRef.current = false;
+          setMicOn(false);
+          setPhase('ready');
+          if (error === 'not-allowed' || error === 'service-not-allowed') {
+            setMessage('Mic is blocked. Allow it, or use Hear word.');
+          } else {
+            setMessage('Could not hear that. Try Mic On again, or use Hear word.');
+          }
+        },
+      },
+      { locale: settings.locale },
+    );
+    controllerRef.current = controller;
+    return () => {
+      controller.disable();
+      controllerRef.current = null;
+    };
+    // Controller is created once; latest state is read from refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    controllerRef.current?.setLocale(settings.locale);
+  }, [settings.locale]);
+
+  useEffect(() => {
     if (phase !== 'success' && phase !== 'reveal') return;
     const delay = phase === 'success' ? 1400 : 2400;
     const timer = window.setTimeout(() => goNext(), delay);
@@ -55,17 +120,42 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, index]);
 
+  function pauseListening() {
+    controllerRef.current?.pause();
+  }
+
+  function resumeListeningIfNeeded() {
+    if (!micOnRef.current) return;
+    const currentPhase = phaseRef.current;
+    if (currentPhase === 'success' || currentPhase === 'reveal' || currentPhase === 'done') return;
+    controllerRef.current?.resume();
+    setPhase((current) => (current === 'retry' ? current : 'listening'));
+    if (phaseRef.current !== 'retry') setMessage(listeningMessage());
+  }
+
   function goNext() {
-    if (index + 1 >= queue.length) {
+    busyRef.current = false;
+    lastFinalRef.current = '';
+    if (indexRef.current + 1 >= queueRef.current.length) {
+      controllerRef.current?.disable();
+      micOnRef.current = false;
+      setMicOn(false);
       setPhase('done');
       onProfileChange((current) => maybeAdvanceLevel(current));
       return;
     }
     setIndex((value) => value + 1);
-    setAttempts(createAttemptState(settings.maxAttempts));
+    setAttempts(createAttemptState(settingsRef.current.maxAttempts));
     setHeard('');
-    setPhase('ready');
-    setMessage(readyMessage(speechSupported));
+    controllerRef.current?.notifyCardAdvanced();
+    if (micOnRef.current) {
+      setPhase('listening');
+      setMessage(listeningMessage());
+      controllerRef.current?.resume();
+    } else {
+      setPhase('ready');
+      setMessage(readyMessage(speechSupported));
+    }
   }
 
   async function unlockMedia() {
@@ -74,54 +164,112 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
   }
 
   async function handleCorrect(firstTry: boolean) {
+    if (busyRef.current || phaseRef.current === 'success' || phaseRef.current === 'reveal') return;
+    busyRef.current = true;
+    pauseListening();
     await unlockMedia();
     setPhase('success');
+    phaseRef.current = 'success';
     setMessage('Yes! You got it!');
     setSessionCorrect((value) => value + 1);
-    onProfileChange((current) => markWordResult(current, word, true, firstTry));
-    await playSuccessChime(settings.muted);
+    onProfileChange((current) => markWordResult(current, wordRef.current, true, firstTry));
+    await playSuccessChime(settingsRef.current.muted);
   }
 
   async function handleMiss(heardText: string) {
-    const result = recordAttempt(attempts, false);
+    if (busyRef.current || phaseRef.current === 'success' || phaseRef.current === 'reveal') return;
+    busyRef.current = true;
+    const result = recordAttempt(attemptsRef.current, false);
     setAttempts(result.state);
+    attemptsRef.current = result.state;
     setHeard(heardText);
     if (result.outcome === 'retry') {
       setPhase('retry');
-      setMessage(encouragement(remainingAttempts(result.state)));
-      await playTryAgainTone(settings.muted);
+      phaseRef.current = 'retry';
+      setMessage(
+        micOnRef.current
+          ? `${encouragement(remainingAttempts(result.state))} Mic is still on.`
+          : encouragement(remainingAttempts(result.state)),
+      );
+      await playTryAgainTone(settingsRef.current.muted);
+      lastFinalRef.current = '';
+      busyRef.current = false;
       return;
     }
+    pauseListening();
     setPhase('reveal');
-    setMessage(`This word is “${word}”. We'll try it later!`);
-    onProfileChange((current) => markWordResult(current, word, false, false));
-    if (settings.speakOnMiss) speakWord(word, settings.locale);
+    phaseRef.current = 'reveal';
+    setMessage(`This word is “${wordRef.current}”. We'll try it later!`);
+    onProfileChange((current) => markWordResult(current, wordRef.current, false, false));
+    if (settingsRef.current.speakOnMiss) {
+      await speakWord(wordRef.current, settingsRef.current.locale);
+    }
   }
 
-  async function handleListen() {
-    if (!word || phase === 'listening' || phase === 'success' || phase === 'reveal' || phase === 'done') {
+  async function handleHeard(snapshot: RecognitionSnapshot) {
+    const currentPhase = phaseRef.current;
+    if (
+      !micOnRef.current ||
+      busyRef.current ||
+      currentPhase === 'success' ||
+      currentPhase === 'reveal' ||
+      currentPhase === 'done'
+    ) {
       return;
     }
-    await unlockMedia();
-    setPhase('listening');
-    setMessage('Listening… say the word.');
-    try {
-      const transcripts = await listenOnce(settings.locale);
-      setHeard(transcripts[0] ?? '');
-      if (speechMatches(word, transcripts)) {
-        await handleCorrect(attempts.used === 0);
-      } else {
-        await handleMiss(transcripts[0] ?? '');
-      }
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : '';
-      setPhase('ready');
-      if (reason === 'not-allowed' || reason === 'service-not-allowed') {
-        setMessage('Mic is blocked. Allow it, or use Hear word.');
-      } else {
-        setMessage('Could not hear that. Try again, or use Hear word.');
-      }
+
+    if (isSpeechSynthesisSpeaking()) return;
+
+    const controller = controllerRef.current;
+    const decision = classifySpeechResult({
+      target: wordRef.current,
+      transcripts: snapshot.transcripts,
+      isFinal: snapshot.isFinal,
+      sensitivity: settingsRef.current.listeningSensitivity,
+      paused: controller?.isPaused() ?? false,
+      coolingDown: controller?.isCoolingDown() ?? false,
+    });
+
+    if (decision === 'ignore') return;
+
+    if (snapshot.heard) setHeard(snapshot.heard);
+
+    if (decision === 'match') {
+      await handleCorrect(attemptsRef.current.used === 0);
+      return;
     }
+
+    if (decision === 'heard') return;
+
+    const finalKey = snapshot.transcripts.join('|').toLowerCase();
+    if (finalKey && finalKey === lastFinalRef.current) return;
+    lastFinalRef.current = finalKey;
+    await handleMiss(snapshot.heard);
+  }
+
+  async function handleMicToggle() {
+    if (!speechSupported || phase === 'success' || phase === 'reveal' || phase === 'done') return;
+    await unlockMedia();
+    if (micOn) {
+      controllerRef.current?.disable();
+      micOnRef.current = false;
+      setMicOn(false);
+      setPhase('ready');
+      setMessage(readyMessage(speechSupported));
+      return;
+    }
+    micOnRef.current = true;
+    setMicOn(true);
+    setPhase('listening');
+    setMessage(listeningMessage());
+    controllerRef.current?.enable();
+  }
+
+  async function handleHearWord() {
+    await unlockMedia();
+    pauseListening();
+    await speakWord(word, settings.locale);
+    resumeListeningIfNeeded();
   }
 
   if (phase === 'done') {
@@ -141,10 +289,20 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     );
   }
 
+  const micLabel = micOn ? 'Pause mic' : 'Mic On';
+  const showHeard = Boolean(heard) && phase !== 'success';
+
   return (
     <main className="screen game-screen" style={{ ['--accent' as string]: profile.color }}>
       <header className="game-top">
-        <button type="button" className="btn btn-ghost" onClick={onExit}>
+        <button
+          type="button"
+          className="btn btn-ghost"
+          onClick={() => {
+            controllerRef.current?.disable();
+            onExit();
+          }}
+        >
           Home
         </button>
         <div className="game-stats">
@@ -174,7 +332,7 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
         Word {Math.min(index + 1, queue.length)} of {queue.length}
       </p>
 
-      <section className={`flashcard ${phase}`} aria-live="polite">
+      <section className={`flashcard ${phase} ${micOn ? 'mic-on' : ''}`} aria-live="polite">
         {phase === 'success' && (
           <div className="tick" aria-label="Correct">
             ✓
@@ -189,34 +347,31 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
           ))}
         </div>
         <p className="feedback">{message}</p>
-        {heard && phase !== 'success' && <p className="heard">Heard: {heard}</p>}
+        {showHeard && <p className="heard live">Heard: {heard}</p>}
       </section>
 
       <div className="game-side">
         <div className="game-controls">
           <button
             type="button"
-            className={`btn btn-listen ${phase === 'listening' ? 'pulse' : ''}`}
-            onClick={() => void handleListen()}
-            disabled={!speechSupported || phase === 'listening' || phase === 'success' || phase === 'reveal'}
+            className={`btn btn-listen ${micOn ? 'mic-on pulse' : ''}`}
+            onClick={() => void handleMicToggle()}
+            disabled={!speechSupported || phase === 'success' || phase === 'reveal'}
+            aria-pressed={micOn}
           >
             <span className="mic-icon" aria-hidden="true" />
-            {phase === 'listening' ? 'Listening…' : 'Say the word'}
+            {micLabel}
           </button>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => {
-              void unlockMedia();
-              speakWord(word, settings.locale);
-            }}
-          >
+          <button type="button" className="btn btn-secondary" onClick={() => void handleHearWord()}>
             Hear word
           </button>
         </div>
 
         {!speechSupported && (
           <p className="mic-hint">This browser cannot listen. Hear word and parent help still work.</p>
+        )}
+        {speechSupported && micOn && (
+          <p className="mic-hint">Listening stays on for every word. Tap Pause mic if you need a break.</p>
         )}
 
         <div className="parent-assist">
@@ -240,7 +395,7 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
                 }
                 void handleMiss('');
               }}
-              disabled={phase === 'listening'}
+              disabled={phase === 'success'}
             >
               {phase === 'reveal' || triesLeft <= 1 ? 'Next' : 'Try again'}
             </button>

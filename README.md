@@ -10,12 +10,12 @@ No backend is required. Progress stays in the browser.
 
 1. Open the home screen and tap **Rename** to enter each son's name.
 2. Tap **Play**.
-3. The child taps **Say the word** and reads the flashcard aloud.
-4. A correct reading shows a green tick and moves on.
-5. Misses get a couple of goes (3 tries by default, or 2 in Settings).
+3. The child taps **Mic On** once. The microphone stays on across attempts and flashcards until **Pause mic**.
+4. A correct reading shows a green tick straight away, including close Australian and early-reader pronunciations.
+5. Misses get a couple of goes (3 tries by default, or 2 in Settings). Only a finished wrong word counts as a try.
 6. **Hear word** and the parent buttons **Got it ✓** / **Try again** work even without speech recognition.
 
-Listening defaults to Australian English (`en-AU`). You can change the accent in Settings.
+Listening defaults to Australian English (`en-AU`) with **Kid-friendly Aussie** matching. You can change the accent or switch to **Strict** matching in Settings. A live **Heard:** line shows what the browser picked up.
 
 ## Run locally
 
@@ -60,7 +60,8 @@ Drag the `dist` folder onto [Netlify Drop](https://app.netlify.com/drop).
 - On iPad or a phone, use **Share → Add to Home Screen** to open Sight Words like an app.
 - Use Chrome or Edge for the most reliable speech listening. Safari support varies, especially on iPad.
 - Allow microphone access when the browser asks.
-- If the room is noisy, use **Hear word** and the parent buttons.
+- After **Mic On**, listening continues hands-free. Pause the mic if you need a quiet moment.
+- If the room is noisy, use **Hear word** and the parent buttons, or switch Settings to **Strict** matching.
 
 ## Backup progress
 

@@ -60,6 +60,22 @@ export function SettingsScreen({ state, onBack, onSettings, onImport }: Settings
         </label>
 
         <label>
+          Listening sensitivity
+          <select
+            value={state.settings.listeningSensitivity}
+            onChange={(event) =>
+              onSettings({
+                ...state.settings,
+                listeningSensitivity: event.target.value === 'strict' ? 'strict' : 'aussie',
+              })
+            }
+          >
+            <option value="aussie">Kid-friendly Aussie (Recommended)</option>
+            <option value="strict">Strict</option>
+          </select>
+        </label>
+
+        <label>
           Tries per word
           <select
             value={state.settings.maxAttempts}

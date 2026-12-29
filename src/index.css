@@ -283,6 +283,10 @@ h1 {
   gap: 10px;
 }
 
+.btn-listen.mic-on {
+  background: var(--teal);
+}
+
 .mic-icon {
   width: 18px;
   height: 18px;
@@ -460,6 +464,10 @@ h1 {
   text-align: center;
 }
 
+.heard.live {
+  color: var(--teal);
+}
+
 .tick {
   width: clamp(72px, 18vw, 112px);
   height: clamp(72px, 18vw, 112px);
@@ -483,7 +491,8 @@ h1 {
   background: #fff7ea;
 }
 
-.flashcard.listening {
+.flashcard.listening,
+.flashcard.mic-on {
   outline: 4px solid #9fd0ff;
 }
 
