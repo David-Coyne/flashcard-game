@@ -1,3 +1,5 @@
+import { createNativeRecognition, isNativeSpeechAvailable } from './nativeSpeech';
+
 export interface RecognitionLike {
   lang: string;
   continuous: boolean;
@@ -34,7 +36,7 @@ export function getSpeechRecognitionCtor(): RecognitionCtor | null {
 }
 
 export function isSpeechRecognitionSupported(): boolean {
-  return getSpeechRecognitionCtor() !== null;
+  return isNativeSpeechAvailable() || getSpeechRecognitionCtor() !== null;
 }
 
 export function configureRecognition(recognition: RecognitionLike, locale = DEFAULT_SPEECH_LOCALE): void {
@@ -45,6 +47,11 @@ export function configureRecognition(recognition: RecognitionLike, locale = DEFA
 }
 
 export function createConfiguredRecognition(locale = DEFAULT_SPEECH_LOCALE): RecognitionLike | null {
+  if (isNativeSpeechAvailable()) {
+    const recognition = createNativeRecognition();
+    configureRecognition(recognition, locale);
+    return recognition;
+  }
   const Ctor = getSpeechRecognitionCtor();
   if (!Ctor) return null;
   const recognition = new Ctor();
@@ -91,13 +98,12 @@ export function speakWord(word: string, locale: string): Promise<void> {
 }
 
 export function listenOnce(locale: string, timeoutMs = 6000): Promise<string[]> {
-  const Ctor = getSpeechRecognitionCtor();
-  if (!Ctor) {
+  const recognition = createConfiguredRecognition(locale);
+  if (!recognition) {
     return Promise.reject(new Error('Speech recognition is not supported in this browser.'));
   }
 
   return new Promise((resolve, reject) => {
-    const recognition = new Ctor();
     configureRecognition(recognition, locale);
     recognition.continuous = false;
 

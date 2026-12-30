@@ -65,6 +65,23 @@ Drag the `dist` folder onto [Netlify Drop](https://app.netlify.com/drop).
 - After **Play**, the mic warms up during the 5-second countdown and then listening continues hands-free. Pause the mic if you need a quiet moment.
 - If the room is noisy, use **Hear word** and the parent buttons, or switch Settings to **Strict** matching.
 
+## Android app
+
+The same game can also be installed as an Android app. The website stays available for phones, tablets, iPhones, and iPads.
+
+Beginner installation steps are in [INSTALL-ANDROID.md](INSTALL-ANDROID.md). After this Android change is merged, open the repository **Actions** tab, choose the newest **Android APK** run, and download the **Sight-Words-APK** artifact.
+
+The Android app uses the phone's own speech recognition and keeps listening in Australian English (`en-AU`). Allow the microphone when asked. Progress is stored on that device, separately from the website. Use **Settings → Export progress** before updating or reinstalling.
+
+GitHub Actions builds the APK. If these repository secrets are set, later APKs can update the installed app and keep progress:
+
+- `ANDROID_KEYSTORE_BASE64`
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+
+If the secrets are missing, Actions still builds an installable APK, but a later APK may not install over the old one. In that case export progress, uninstall Sight Words, install the new APK, then import progress. Signing keys are not stored in this repository.
+
 ## Backup progress
 
 Open **Settings** → **Export progress** to download a JSON file. Use **Import progress** on another device to restore both profiles.
