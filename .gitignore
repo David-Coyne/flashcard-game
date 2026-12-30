@@ -12,6 +12,13 @@ dist
 dist-ssr
 *.local
 
+# Android signing keys and local SDK paths
+*.keystore
+*.jks
+android/local.properties
+android/keystore.properties
+artifacts/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

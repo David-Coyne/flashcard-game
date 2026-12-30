@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { saveProgressBackup } from '../lib/backup';
 import { exportState, importState } from '../lib/storage';
 import { LOCALES, type AppSettings, type AppState, type ProfileId } from '../lib/types';
 import { ResetAccountControls } from './ResetAccountControls';
@@ -22,14 +23,9 @@ export function SettingsScreen({
   const [notice, setNotice] = useState('');
 
   function downloadBackup() {
-    const blob = new Blob([exportState(state)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'sight-words-progress.json';
-    link.click();
-    URL.revokeObjectURL(url);
-    setNotice('Progress file downloaded.');
+    void saveProgressBackup(exportState(state))
+      .then((message) => setNotice(message))
+      .catch(() => setNotice('The progress file could not be saved. Please try again.'));
   }
 
   async function handleImport(file: File) {
