@@ -512,10 +512,19 @@ h1 {
 
 .countdown-number {
   margin: 0;
+  max-width: 100%;
   font-size: clamp(4.2rem, 22vw, 8rem);
   font-weight: 900;
+  font-variant-numeric: tabular-nums;
   line-height: 0.9;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
   color: var(--accent, var(--sky));
+}
+
+.countdown-number-wide {
+  font-size: clamp(3.4rem, min(16vw, 18cqi), 6.4rem);
+  letter-spacing: -0.04em;
 }
 
 .set-score {
@@ -883,6 +892,10 @@ h1 {
 
   .countdown-number {
     font-size: clamp(3rem, 16vh, 5rem);
+  }
+
+  .countdown-number-wide {
+    font-size: clamp(2.6rem, min(14vh, 16cqi), 4.2rem);
   }
 
   .btn-skip {

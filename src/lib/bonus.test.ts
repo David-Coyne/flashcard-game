@@ -180,7 +180,7 @@ describe('mic pause and resume around the mini-game', () => {
     controller.disable();
   });
 
-  it('restarts a muted 7-second warmup after Keep Reading or leaving the bonus picker', () => {
+  it('restarts a muted 10-second warmup after Keep Reading or leaving the bonus picker', () => {
     const recognition = new FakeRecognition();
     const heard: string[] = [];
     const controller = new ContinuousListeningController(
@@ -193,8 +193,8 @@ describe('mic pause and resume around the mini-game', () => {
     expect(controller.isPaused()).toBe(true);
 
     let warmup = startWarmupCountdown();
-    expect(WARMUP_SECONDS).toBe(7);
-    expect(warmup).toEqual({ status: 'counting', remaining: 7 });
+    expect(WARMUP_SECONDS).toBe(10);
+    expect(warmup).toEqual({ status: 'counting', remaining: 10 });
     expect(resumeMicWarmupAfterBonusGame(controller, shouldResume)).toBe(true);
     expect(controller.isPaused()).toBe(false);
     expect(controller.isMuted()).toBe(true);
@@ -204,7 +204,7 @@ describe('mic pause and resume around the mini-game', () => {
     recognition.emitResult(['find'], true);
     expect(heard).toEqual([]);
 
-    for (let i = 0; i < 7; i += 1) warmup = tickWarmupCountdown(warmup);
+    for (let i = 0; i < 10; i += 1) warmup = tickWarmupCountdown(warmup);
     expect(warmup.status).toBe('complete');
     controller.unmute();
     expect(controller.isMuted()).toBe(false);

@@ -873,7 +873,10 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
         {warmingUp ? (
           <>
             <p className="countdown-kicker">Get ready!</p>
-            <p className="countdown-number" aria-label={`${Math.max(warmupLeft, 1)} seconds`}>
+            <p
+              className={`countdown-number${Math.max(warmupLeft, 1) >= 10 ? ' countdown-number-wide' : ''}`}
+              aria-label={`${Math.max(warmupLeft, 1)} seconds`}
+            >
               {Math.max(warmupLeft, 1)}
             </p>
             <p className="feedback">{message}</p>
