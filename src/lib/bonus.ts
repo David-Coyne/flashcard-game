@@ -6,8 +6,10 @@ export const BONUS_GAME_DURATION_MS = 38000;
 export interface BonusMicController {
   isEnabled(): boolean;
   isPaused(): boolean;
+  isRunning(): boolean;
   pause(): void;
   resume(): void;
+  resumeWarmup(): void;
 }
 
 export function emptyMiniGameBests(): MiniGameBests {
@@ -80,5 +82,14 @@ export function resumeMicAfterBonusGame(
 ): boolean {
   if (!controller || !shouldResume || !controller.isEnabled()) return false;
   controller.resume();
+  return true;
+}
+
+export function resumeMicWarmupAfterBonusGame(
+  controller: BonusMicController | null,
+  shouldResume: boolean,
+): boolean {
+  if (!controller || !shouldResume || !controller.isEnabled()) return false;
+  controller.resumeWarmup();
   return true;
 }

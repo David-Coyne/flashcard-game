@@ -7,11 +7,12 @@ import {
   consumeBonusReward,
   pauseMicForBonusGame,
   recordMiniGameScore,
-  resumeMicAfterBonusGame,
+  resumeMicWarmupAfterBonusGame,
 } from '../lib/bonus';
 import {
   classifySpeechResult,
   ContinuousListeningController,
+  isRepeatedCorrectWord,
   REVEAL_ADVANCE_MS,
   REVEAL_AFTER_SPEECH_MS,
   shouldHoldForSoundingOut,
@@ -19,6 +20,7 @@ import {
   SUCCESS_ADVANCE_MS,
   type RecognitionSnapshot,
 } from '../lib/listening';
+import { speechMatches } from '../lib/matching';
 import {
   attachPlayListening,
   beginPlayWarmup,
@@ -42,6 +44,7 @@ import { BonusRewardScreen } from './BonusRewardScreen';
 import {
   SET_INTERMISSION_MS,
   SESSION_WORD_COUNT,
+  WARMUP_SECONDS,
   WARMUP_TICK_MS,
   warmupMessage,
 } from '../lib/warmup';
@@ -85,7 +88,7 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
   const [sessionCorrect, setSessionCorrect] = useState(0);
   const [setCorrect, setSetCorrect] = useState(0);
   const [micOn, setMicOn] = useState(false);
-  const [warmupLeft, setWarmupLeft] = useState(5);
+  const [warmupLeft, setWarmupLeft] = useState(WARMUP_SECONDS);
   const [micBlocked, setMicBlocked] = useState(false);
 
   const word = queue[index] ?? '';
@@ -113,6 +116,8 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
   const micBlockedRef = useRef(micBlocked);
   const pendingBonusRef = useRef(profile.bonusRewardPending);
   const bonusMicResumeRef = useRef(false);
+  const warmupAfterBonusRef = useRef(false);
+  const lastCorrectWordRef = useRef('');
 
   wordRef.current = word;
   settingsRef.current = settings;
@@ -230,8 +235,10 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     heardRef.current = '';
     setSetCorrect(0);
     setCorrectRef.current = 0;
-    setWarmupLeft(5);
+    setWarmupLeft(WARMUP_SECONDS);
     setPhase('warmup');
+    warmupAfterBonusRef.current = false;
+    lastCorrectWordRef.current = '';
     phaseRef.current = 'warmup';
     setMessage(warmupMessage(speechSupported && !micBlockedRef.current));
     if (!options.keepWarmMic) {
@@ -268,6 +275,7 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
   function finishWarmup() {
     if (phaseRef.current !== 'warmup') return;
     setWarmupLeft(0);
+    warmupAfterBonusRef.current = false;
     const controller = controllerRef.current;
     const canListen = Boolean(controller?.isEnabled()) && !micBlockedRef.current;
     if (canListen && controller) {
@@ -372,13 +380,12 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     }, SET_INTERMISSION_MS);
   }
 
-  function continueToNextSet() {
-    if (phaseRef.current !== 'intermission') return;
+  function loadNextSet(options: { startListening: boolean }): boolean {
     const batch = prepareNextSessionBatch(profileRef.current, SESSION_WORD_COUNT);
     if (batch.finishedAll || batch.words.length === 0) {
       finishSession();
       onProfileChange(() => batch.profile);
-      return;
+      return false;
     }
     onProfileChange(() => batch.profile);
     profileRef.current = batch.profile;
@@ -394,6 +401,7 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     setCorrectRef.current = 0;
     busyRef.current = false;
     lastFinalRef.current = '';
+    if (!options.startListening) return true;
     const controller = controllerRef.current;
     if (micOnRef.current && controller?.isEnabled()) {
       controller.unmute();
@@ -401,11 +409,40 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
       setPhase('listening');
       phaseRef.current = 'listening';
       setMessage(listeningMessage());
-      return;
+      return true;
     }
     setPhase('ready');
     phaseRef.current = 'ready';
     setMessage(readyMessage(speechSupported));
+    return true;
+  }
+
+  function continueToNextSet() {
+    if (phaseRef.current !== 'intermission') return;
+    loadNextSet({ startListening: true });
+  }
+
+  function prepareNextWordAfterBonus() {
+    const previousWord = wordRef.current;
+    if (indexRef.current + 1 >= queueRef.current.length) {
+      if (!shouldAutoContinue(settingsRef.current.autoContinue, profileRef.current)) {
+        finishSession();
+        onProfileChange((current) => prepareNextSessionBatch(current).profile);
+        return false;
+      }
+      if (!loadNextSet({ startListening: false })) return false;
+      controllerRef.current?.notifyCardAdvanced(previousWord);
+      return true;
+    }
+    const nextIndex = indexRef.current + 1;
+    indexRef.current = nextIndex;
+    wordRef.current = queueRef.current[nextIndex] ?? '';
+    setIndex(nextIndex);
+    setAttempts(createAttemptState(settingsRef.current.maxAttempts));
+    heardRef.current = '';
+    setHeard('');
+    controllerRef.current?.notifyCardAdvanced(previousWord);
+    return true;
   }
 
   function startBonusReward() {
@@ -419,6 +456,15 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     phaseRef.current = 'bonus';
   }
 
+  function startWarmupCountdown() {
+    setWarmupLeft(WARMUP_SECONDS);
+    setPhase('warmup');
+    phaseRef.current = 'warmup';
+    setHeard('');
+    heardRef.current = '';
+    setMessage(warmupMessage(speechSupported && !micBlockedRef.current));
+  }
+
   function finishBonusReward(gameId: MiniGameId | null, score: number) {
     pendingBonusRef.current = false;
     onProfileChange((current) => {
@@ -429,11 +475,39 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     profileRef.current = consumeBonusReward(profileRef.current);
     const shouldResume = bonusMicResumeRef.current;
     bonusMicResumeRef.current = false;
-    if (resumeMicAfterBonusGame(controllerRef.current, shouldResume)) {
-      micOnRef.current = true;
-      setMicOn(true);
+    if (shouldResume) {
+      // Keep the Keep Reading / Back to words click as the user gesture that restarts muted listening.
+      beginPlayWarmup({ locale: settingsRef.current.locale });
+      const controller = attachPlayListening(
+        {
+          onHeard: (snapshot) => {
+            void handleHeard(snapshot);
+          },
+          onFatalError: (error) => {
+            micOnRef.current = false;
+            setMicOn(false);
+            setMicBlocked(true);
+            micBlockedRef.current = true;
+            if (phaseRef.current === 'warmup' || phaseRef.current === 'intermission') return;
+            setPhase('ready');
+            setMessage(
+              error === 'not-allowed' || error === 'service-not-allowed'
+                ? 'Mic is blocked. Allow it, or use Hear word.'
+                : 'Could not hear that. Try Mic On again, or use Hear word.',
+            );
+          },
+        },
+        settingsRef.current.locale,
+      );
+      controllerRef.current = controller;
+      if (resumeMicWarmupAfterBonusGame(controller, true)) {
+        micOnRef.current = true;
+        setMicOn(true);
+      }
     }
-    advanceAfterCard();
+    if (!prepareNextWordAfterBonus()) return;
+    warmupAfterBonusRef.current = true;
+    startWarmupCountdown();
   }
 
   function goNext() {
@@ -507,6 +581,7 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     setSessionCorrect((value) => value + 1);
     setSetCorrect((value) => value + 1);
     setCorrectRef.current += 1;
+    lastCorrectWordRef.current = wordRef.current;
     onProfileChange((current) => {
       const next = markWordResult(current, wordRef.current, true, firstTry);
       pendingBonusRef.current = next.bonusRewardPending;
@@ -573,6 +648,8 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     }
 
     if (isSpeechSynthesisSpeaking()) return;
+
+    if (shouldIgnoreRepeatedCorrectWord(snapshot)) return;
 
     const controller = controllerRef.current;
     const decision = classifySpeechResult({
@@ -646,6 +723,17 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
         sensitivity: settingsRef.current.listeningSensitivity,
       }) === 'match'
     );
+  }
+
+  function shouldIgnoreRepeatedCorrectWord(snapshot: RecognitionSnapshot): boolean {
+    const previousCorrect = lastCorrectWordRef.current;
+    if (!previousCorrect) return false;
+    const sensitivity = settingsRef.current.listeningSensitivity;
+    if (speechMatches(wordRef.current, snapshot.transcripts, sensitivity)) return false;
+    if (isRepeatedCorrectWord(previousCorrect, snapshot.transcripts, sensitivity, snapshot.heard)) {
+      return true;
+    }
+    return shouldHoldForSoundingOut(previousCorrect, snapshot.transcripts, sensitivity);
   }
 
   async function handleMicToggle() {
@@ -785,7 +873,10 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
         {warmingUp ? (
           <>
             <p className="countdown-kicker">Get ready!</p>
-            <p className="countdown-number" aria-label={`${Math.max(warmupLeft, 1)} seconds`}>
+            <p
+              className={`countdown-number${Math.max(warmupLeft, 1) >= 10 ? ' countdown-number-wide' : ''}`}
+              aria-label={`${Math.max(warmupLeft, 1)} seconds`}
+            >
               {Math.max(warmupLeft, 1)}
             </p>
             <p className="feedback">{message}</p>
@@ -856,10 +947,10 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
           <p className="mic-hint">Listening stays on for every word. Tap Pause mic if you need a break.</p>
         )}
         {speechSupported && warmingUp && !micBlocked && (
-          <p className="mic-hint">The mic is warming up. Word 1 will be ready as soon as the countdown ends.</p>
+          <p className="mic-hint">The mic is warming up. The next word will be ready as soon as the countdown ends.</p>
         )}
         {speechSupported && warmingUp && micBlocked && (
-          <p className="mic-hint">Mic is blocked. Word 1 will still appear, and Hear word plus parent help still work.</p>
+          <p className="mic-hint">Mic is blocked. The next word will still appear, and Hear word plus parent help still work.</p>
         )}
 
         <div className="parent-assist">
