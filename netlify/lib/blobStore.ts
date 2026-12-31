@@ -6,8 +6,9 @@ export function createBlobFamilyStore(): FamilyStore {
   return {
     async get(username) {
       for (let attempt = 0; attempt < 4; attempt += 1) {
-        const value = await store.get(username, { type: 'json' });
-        if (value) return value as FamilyAccount;
+        const raw = await store.get(username, { type: 'json' });
+        const value = typeof raw === 'string' ? (JSON.parse(raw) as FamilyAccount) : (raw as FamilyAccount | null);
+        if (value?.username && value.passwordHash) return value;
         if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 200));
       }
       return null;
