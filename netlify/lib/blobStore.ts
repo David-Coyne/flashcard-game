@@ -15,6 +15,12 @@ export function createBlobFamilyStore(): FamilyStore {
     },
     async set(account) {
       await store.setJSON(account.username, account);
+      for (let attempt = 0; attempt < 16; attempt += 1) {
+        const raw = await store.get(account.username, { type: 'json' });
+        const value = typeof raw === 'string' ? (JSON.parse(raw) as FamilyAccount) : (raw as FamilyAccount | null);
+        if (value?.username === account.username && value.updatedAt === account.updatedAt) return;
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }
     },
   };
 }
