@@ -88,7 +88,7 @@ export async function signInFamily(username: string, password: string): Promise<
 }> {
   let data: Record<string, unknown> | null = null;
   let lastError: unknown;
-  for (let attempt = 0; attempt < 4; attempt += 1) {
+  for (let attempt = 0; attempt < 6; attempt += 1) {
     try {
       data = await request('/login', {
         method: 'POST',
@@ -97,7 +97,7 @@ export async function signInFamily(username: string, password: string): Promise<
       break;
     } catch (error) {
       lastError = error;
-      if (attempt < 3) await new Promise((resolve) => window.setTimeout(resolve, 300));
+      if (attempt < 5) await new Promise((resolve) => window.setTimeout(resolve, 400));
     }
   }
   if (!data) throw lastError instanceof Error ? lastError : new Error('Could not sign in.');
@@ -107,18 +107,35 @@ export async function signInFamily(username: string, password: string): Promise<
   };
 }
 
+async function withRetry<T>(work: () => Promise<T>): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      return await work();
+    } catch (error) {
+      lastError = error;
+      if (attempt < 4) await new Promise((resolve) => window.setTimeout(resolve, 400));
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('Could not reach the family account.');
+}
+
 export async function fetchFamilyProgress(token: string): Promise<AppState | null> {
-  const data = await request('/progress', {
-    headers: { Authorization: `Bearer ${token}` },
+  return withRetry(async () => {
+    const data = await request('/progress', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return data.progress ? parseState(data.progress) : null;
   });
-  return data.progress ? parseState(data.progress) : null;
 }
 
 export async function saveFamilyProgress(token: string, progress: AppState): Promise<void> {
-  await request('/progress', {
-    method: 'PUT',
-    headers: { Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ progress }),
+  await withRetry(async () => {
+    await request('/progress', {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ progress }),
+    });
   });
 }
 

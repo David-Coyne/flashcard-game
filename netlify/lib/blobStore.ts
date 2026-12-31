@@ -5,11 +5,11 @@ export function createBlobFamilyStore(): FamilyStore {
   const store = getStore('family-accounts');
   return {
     async get(username) {
-      for (let attempt = 0; attempt < 8; attempt += 1) {
+      for (let attempt = 0; attempt < 12; attempt += 1) {
         const raw = await store.get(username, { type: 'json' });
         const value = typeof raw === 'string' ? (JSON.parse(raw) as FamilyAccount) : (raw as FamilyAccount | null);
         if (value?.username && value.passwordHash) return value;
-        if (attempt < 7) await new Promise((resolve) => setTimeout(resolve, 250));
+        if (attempt < 11) await new Promise((resolve) => setTimeout(resolve, 300));
       }
       return null;
     },
