@@ -1,3 +1,4 @@
+import { connectLambda } from '@netlify/blobs';
 import type { Handler } from '@netlify/functions';
 import { createBlobFamilyStore } from '../lib/blobStore';
 import { handleFamilyApi } from '../lib/familyApi';
@@ -9,6 +10,7 @@ const CORS = {
 };
 
 export const handler: Handler = async (event) => {
+  connectLambda(event as unknown as Parameters<typeof connectLambda>[0]);
   const path = event.path.replace(/^\/\.netlify\/functions\/api/, '/api') || '/api';
   let body: unknown = null;
   if (event.body) {

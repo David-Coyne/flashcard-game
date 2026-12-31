@@ -46,18 +46,26 @@ export function clearFamilySession(
 }
 
 async function request(path: string, init: RequestInit = {}): Promise<Record<string, unknown>> {
-  const response = await fetch(`${apiBaseUrl()}/api${path}`, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init.headers ?? {}),
-    },
-  });
-  const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!response.ok) {
-    throw new Error(typeof data.error === 'string' ? data.error : 'Could not reach the family account.');
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(init.headers ?? {}),
+  };
+  const urls = [`${apiBaseUrl()}/api${path}`, `${apiBaseUrl()}/.netlify/functions/api${path}`];
+  let lastError = 'Could not reach the family account.';
+  for (const url of urls) {
+    const response = await fetch(url, { ...init, headers });
+    const contentType = response.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      lastError = 'Could not reach the family account.';
+      continue;
+    }
+    const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!response.ok) {
+      throw new Error(typeof data.error === 'string' ? data.error : lastError);
+    }
+    return data;
   }
-  return data;
+  throw new Error(lastError);
 }
 
 export async function signUpFamily(username: string, password: string): Promise<{
