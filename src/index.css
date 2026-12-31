@@ -486,9 +486,38 @@ h1 {
   background: #effced;
 }
 
-.flashcard.retry,
+.flashcard.retry {
+  background: #ffffff;
+}
+
 .flashcard.reveal {
   background: #fff7ea;
+}
+
+.flashcard.shake-no {
+  animation: head-shake 560ms ease-in-out;
+}
+
+@keyframes head-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  18% {
+    transform: translateX(-12px);
+  }
+  36% {
+    transform: translateX(10px);
+  }
+  54% {
+    transform: translateX(-8px);
+  }
+  72% {
+    transform: translateX(6px);
+  }
+  88% {
+    transform: translateX(-3px);
+  }
 }
 
 .flashcard.listening,
@@ -512,10 +541,19 @@ h1 {
 
 .countdown-number {
   margin: 0;
+  max-width: 100%;
   font-size: clamp(4.2rem, 22vw, 8rem);
   font-weight: 900;
+  font-variant-numeric: tabular-nums;
   line-height: 0.9;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
   color: var(--accent, var(--sky));
+}
+
+.countdown-number-wide {
+  font-size: clamp(3.4rem, min(16vw, 18cqi), 6.4rem);
+  letter-spacing: -0.04em;
 }
 
 .set-score {
@@ -885,6 +923,10 @@ h1 {
     font-size: clamp(3rem, 16vh, 5rem);
   }
 
+  .countdown-number-wide {
+    font-size: clamp(2.6rem, min(14vh, 16cqi), 4.2rem);
+  }
+
   .btn-skip {
     min-height: 48px;
   }
@@ -1078,9 +1120,93 @@ h1 {
   }
 }
 
+.games-grid {
+  display: grid;
+  gap: 12px;
+}
+
+.game-tile {
+  display: grid;
+  gap: 6px;
+  padding: 16px;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+
+.game-tile.locked {
+  opacity: 0.72;
+}
+
+.locked-label,
+.unlock-progress,
+.account-status {
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.unlock-art {
+  font-size: 3rem;
+  margin: 8px 0;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(29, 42, 58, 0.35);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  z-index: 20;
+}
+
+.guest-save-prompt {
+  margin: 8px 0 0;
+  font-weight: 700;
+  color: var(--muted);
+  text-align: center;
+}
+
+.text-link {
+  border: 0;
+  background: none;
+  color: var(--teal);
+  font: inherit;
+  font-weight: 800;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.text-link.quiet {
+  margin-left: 8px;
+  color: var(--muted);
+}
+
+.settings-card .btn-play {
+  width: 100%;
+  white-space: normal;
+}
+
+.signin-card input {
+  width: 100%;
+  margin-top: 6px;
+  min-height: 48px;
+  border-radius: 14px;
+  border: 2px solid var(--line);
+  padding: 10px 12px;
+  font: inherit;
+}
+
+@media (min-width: 700px) {
+  .games-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tick,
-  .pulse {
+  .pulse,
+  .flashcard.shake-no {
     animation: none;
   }
 }

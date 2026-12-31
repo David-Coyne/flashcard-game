@@ -5,18 +5,24 @@ import { ResetAccountControls } from './ResetAccountControls';
 
 interface SettingsScreenProps {
   state: AppState;
+  signedInAs: string | null;
   onBack: () => void;
   onSettings: (settings: AppSettings) => void;
   onImport: (state: AppState) => void;
   onResetProfile: (id: ProfileId) => void;
+  onSignIn: () => void;
+  onSignOut: () => void;
 }
 
 export function SettingsScreen({
   state,
+  signedInAs,
   onBack,
   onSettings,
   onImport,
   onResetProfile,
+  onSignIn,
+  onSignOut,
 }: SettingsScreenProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState('');
@@ -125,6 +131,35 @@ export function SettingsScreen({
           />
           <span>Auto-continue to next 10 words</span>
         </label>
+
+        <label className="toggle">
+          <input
+            type="checkbox"
+            checked={state.settings.parentHelpEnabled}
+            onChange={(event) =>
+              onSettings({ ...state.settings, parentHelpEnabled: event.target.checked })
+            }
+          />
+          <span>Show parent help buttons on the game screen</span>
+        </label>
+
+        <div className="backup-row">
+          {signedInAs ? (
+            <>
+              <p className="notice">Signed in as {signedInAs}. Progress syncs when online.</p>
+              <button type="button" className="btn btn-secondary" onClick={onSignOut}>
+                Sign out
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="notice">Playing as guest. Progress is saved on this device.</p>
+              <button type="button" className="btn btn-play" onClick={onSignIn}>
+                Create account to save progress
+              </button>
+            </>
+          )}
+        </div>
 
         <div className="backup-row">
           <button type="button" className="btn btn-secondary" onClick={downloadBackup}>

@@ -18,11 +18,21 @@ export interface SessionStats {
   lastPlayedAt?: string;
 }
 
-export type MiniGameId = 'outbackJump' | 'starBlasters';
+export type MiniGameId =
+  | 'outbackJump'
+  | 'starBlasters'
+  | 'balloonPop'
+  | 'koalaCatch'
+  | 'bushMaze'
+  | 'memoryMatch'
+  | 'frogHop';
 
-export interface MiniGameBests {
-  outbackJump: number;
-  starBlasters: number;
+export type MiniGameBests = Record<MiniGameId, number>;
+
+export interface ActiveSession {
+  words: string[];
+  index: number;
+  setCorrect: number;
 }
 
 export interface ChildProfile {
@@ -39,6 +49,9 @@ export interface ChildProfile {
   bonusCorrectTotal: number;
   bonusRewardPending: boolean;
   miniGameBests: MiniGameBests;
+  unlockedGames: MiniGameId[];
+  pendingGameUnlock: MiniGameId | null;
+  activeSession: ActiveSession | null;
 }
 
 export interface AppSettings {
@@ -48,6 +61,7 @@ export interface AppSettings {
   speakOnMiss: boolean;
   listeningSensitivity: ListeningSensitivity;
   autoContinue: boolean;
+  parentHelpEnabled: boolean;
 }
 
 export interface AppState {

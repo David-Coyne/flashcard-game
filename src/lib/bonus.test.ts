@@ -8,11 +8,18 @@ import {
   pauseMicForBonusGame,
   recordMiniGameScore,
   resumeMicAfterBonusGame,
+  resumeMicWarmupAfterBonusGame,
   shouldUnlockBonusGame,
 } from './bonus';
 import { ContinuousListeningController } from './listening';
 import { createProfile, markWordResult, resetProfile } from './progress';
 import type { RecognitionLike, RecognitionResultEvent } from './speech';
+import {
+  skipWarmupCountdown,
+  startWarmupCountdown,
+  tickWarmupCountdown,
+  WARMUP_SECONDS,
+} from './warmup';
 
 class FakeRecognition implements RecognitionLike {
   lang = '';
@@ -40,6 +47,20 @@ class FakeRecognition implements RecognitionLike {
 
   abort(): void {
     this.stop();
+  }
+
+  emitResult(transcripts: string[], isFinal: boolean): void {
+    const alternatives = transcripts.map((transcript) => ({ transcript }));
+    this.onresult?.({
+      resultIndex: 0,
+      results: [
+        {
+          isFinal,
+          ...alternatives,
+          length: alternatives.length,
+        },
+      ],
+    });
   }
 }
 
@@ -100,12 +121,15 @@ describe('20-correct bonus game milestone', () => {
     let profile = markCorrectTimes(20);
     profile = recordMiniGameScore(profile, 'outbackJump', 180).profile;
     profile = recordMiniGameScore(profile, 'starBlasters', 240).profile;
-    expect(profile.miniGameBests).toEqual({ outbackJump: 180, starBlasters: 240 });
+    expect(profile.miniGameBests.outbackJump).toBe(180);
+    expect(profile.miniGameBests.starBlasters).toBe(240);
 
     const reset = resetProfile({ ...profile, name: 'Ari', avatar: '🦊' });
     expect(reset.bonusCorrectTotal).toBe(0);
     expect(reset.bonusRewardPending).toBe(false);
-    expect(reset.miniGameBests).toEqual({ outbackJump: 0, starBlasters: 0 });
+    expect(reset.miniGameBests.outbackJump).toBe(0);
+    expect(reset.miniGameBests.starBlasters).toBe(0);
+    expect(reset.unlockedGames).toEqual(['outbackJump', 'starBlasters']);
     expect(reset.name).toBe('Ari');
     expect(reset.avatar).toBe('🦊');
   });
@@ -156,6 +180,60 @@ describe('mic pause and resume around the mini-game', () => {
     expect(controller.isPaused()).toBe(false);
     expect(resumeMicAfterBonusGame(controller, shouldResume)).toBe(false);
     expect(controller.isRunning()).toBe(true);
+    controller.disable();
+  });
+
+  it('restarts a muted 10-second warmup after Keep Reading or leaving the bonus picker', () => {
+    const recognition = new FakeRecognition();
+    const heard: string[] = [];
+    const controller = new ContinuousListeningController(
+      { onHeard: (snapshot) => heard.push(snapshot.heard) },
+      { createRecognition: () => recognition },
+    );
+    controller.enable();
+    const shouldResume = pauseMicForBonusGame(controller, true);
+    expect(shouldResume).toBe(true);
+    expect(controller.isPaused()).toBe(true);
+
+    let warmup = startWarmupCountdown();
+    expect(WARMUP_SECONDS).toBe(10);
+    expect(warmup).toEqual({ status: 'counting', remaining: 10 });
+    expect(resumeMicWarmupAfterBonusGame(controller, shouldResume)).toBe(true);
+    expect(controller.isPaused()).toBe(false);
+    expect(controller.isMuted()).toBe(true);
+    expect(controller.isRunning()).toBe(true);
+    expect(recognition.startCount).toBe(2);
+
+    recognition.emitResult(['find'], true);
+    expect(heard).toEqual([]);
+
+    for (let i = 0; i < 10; i += 1) warmup = tickWarmupCountdown(warmup);
+    expect(warmup.status).toBe('complete');
+    controller.unmute();
+    expect(controller.isMuted()).toBe(false);
+    recognition.emitResult(['make'], true);
+    expect(heard).toEqual(['make']);
+    controller.disable();
+  });
+
+  it('lets Skip end the post-bonus warmup and unmute the warmed mic', () => {
+    const recognition = new FakeRecognition();
+    const heard: string[] = [];
+    const controller = new ContinuousListeningController(
+      { onHeard: (snapshot) => heard.push(snapshot.heard) },
+      { createRecognition: () => recognition },
+    );
+    controller.enable();
+    const shouldResume = pauseMicForBonusGame(controller, true);
+    resumeMicWarmupAfterBonusGame(controller, shouldResume);
+
+    const skipped = skipWarmupCountdown(startWarmupCountdown());
+    expect(skipped).toEqual({ status: 'complete', remaining: 0 });
+    recognition.emitResult(['ready'], true);
+    expect(heard).toEqual([]);
+    controller.unmute();
+    recognition.emitResult(['look'], true);
+    expect(heard).toEqual(['look']);
     controller.disable();
   });
 });

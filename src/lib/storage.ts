@@ -1,6 +1,14 @@
-import { emptyMiniGameBests } from './bonus';
+import { emptyMiniGameBests, isMiniGameId, unlockedGamesFor } from './gamesCatalog';
 import { createProfile } from './progress';
-import type { AppSettings, AppState, ChildProfile, MiniGameBests, ProfileId } from './types';
+import type {
+  ActiveSession,
+  AppSettings,
+  AppState,
+  ChildProfile,
+  MiniGameBests,
+  MiniGameId,
+  ProfileId,
+} from './types';
 import { STORAGE_KEY } from './types';
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -10,6 +18,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   speakOnMiss: true,
   listeningSensitivity: 'aussie',
   autoContinue: true,
+  parentHelpEnabled: true,
 };
 
 export function createDefaultState(): AppState {
@@ -28,14 +37,32 @@ function isProfileId(value: string): value is ProfileId {
 }
 
 function sanitiseBests(raw: unknown, fallback: MiniGameBests): MiniGameBests {
-  if (!raw || typeof raw !== 'object') return { ...fallback };
-  const data = raw as Partial<MiniGameBests>;
-  return {
-    outbackJump: Number.isFinite(data.outbackJump) ? Math.max(0, Number(data.outbackJump)) : fallback.outbackJump,
-    starBlasters: Number.isFinite(data.starBlasters)
-      ? Math.max(0, Number(data.starBlasters))
-      : fallback.starBlasters,
-  };
+  const next = { ...fallback };
+  if (!raw || typeof raw !== 'object') return next;
+  const data = raw as Partial<Record<MiniGameId, unknown>>;
+  for (const id of Object.keys(next) as MiniGameId[]) {
+    const value = data[id];
+    next[id] = Number.isFinite(value) ? Math.max(0, Number(value)) : fallback[id];
+  }
+  return next;
+}
+
+function sanitiseUnlockedGames(raw: unknown, correctTotal: number): MiniGameId[] {
+  const earned = unlockedGamesFor(correctTotal);
+  if (!Array.isArray(raw)) return earned;
+  const saved = raw.filter((item): item is MiniGameId => typeof item === 'string' && isMiniGameId(item));
+  return [...new Set([...earned, ...saved])];
+}
+
+function sanitiseSession(raw: unknown): ActiveSession | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const data = raw as Partial<ActiveSession>;
+  if (!Array.isArray(data.words) || data.words.length === 0) return null;
+  const words = data.words.filter((word): word is string => typeof word === 'string' && word.trim().length > 0);
+  if (words.length === 0) return null;
+  const index = Number.isFinite(data.index) ? Math.min(words.length - 1, Math.max(0, Number(data.index))) : 0;
+  const setCorrect = Number.isFinite(data.setCorrect) ? Math.max(0, Number(data.setCorrect)) : 0;
+  return { words, index, setCorrect };
 }
 
 function sanitiseProfile(id: ProfileId, raw: unknown, fallback: ChildProfile): ChildProfile {
@@ -62,6 +89,15 @@ function sanitiseProfile(id: ProfileId, raw: unknown, fallback: ChildProfile): C
       : 0,
     bonusRewardPending: Boolean(data.bonusRewardPending),
     miniGameBests: sanitiseBests(data.miniGameBests, fallback.miniGameBests ?? emptyMiniGameBests()),
+    unlockedGames: sanitiseUnlockedGames(
+      data.unlockedGames,
+      Number.isFinite(data.bonusCorrectTotal) ? Math.max(0, Number(data.bonusCorrectTotal)) : 0,
+    ),
+    pendingGameUnlock:
+      typeof data.pendingGameUnlock === 'string' && isMiniGameId(data.pendingGameUnlock)
+        ? data.pendingGameUnlock
+        : null,
+    activeSession: sanitiseSession(data.activeSession),
   };
 }
 
@@ -83,6 +119,7 @@ export function parseState(raw: unknown): AppState {
       speakOnMiss: data.settings?.speakOnMiss !== false,
       listeningSensitivity: data.settings?.listeningSensitivity === 'strict' ? 'strict' : 'aussie',
       autoContinue: data.settings?.autoContinue !== false,
+      parentHelpEnabled: data.settings?.parentHelpEnabled !== false,
     },
   };
 }

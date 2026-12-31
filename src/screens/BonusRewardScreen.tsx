@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
-import { OutbackJumpEngine } from '../games/outbackJump';
+import { createMiniGameEngine } from '../games/createEngine';
 import { StarBlastersEngine } from '../games/starBlasters';
 import type { MiniGameEngine } from '../games/types';
 import { playMiniGameSound, unlockAudio } from '../lib/audio';
 import { BONUS_GAME_DURATION_MS } from '../lib/bonus';
+import { MINI_GAMES, miniGameInfo } from '../lib/gamesCatalog';
 import type { ChildProfile, MiniGameId } from '../lib/types';
 
 type BonusStage = 'pick' | 'play' | 'result';
@@ -11,13 +12,20 @@ type BonusStage = 'pick' | 'play' | 'result';
 interface BonusRewardScreenProps {
   profile: ChildProfile;
   muted: boolean;
+  initialGameId?: MiniGameId | null;
   onSkip: () => void;
   onKeepReading: (gameId: MiniGameId | null, score: number) => void;
 }
 
-export function BonusRewardScreen({ profile, muted, onSkip, onKeepReading }: BonusRewardScreenProps) {
-  const [stage, setStage] = useState<BonusStage>('pick');
-  const [gameId, setGameId] = useState<MiniGameId | null>(null);
+export function BonusRewardScreen({
+  profile,
+  muted,
+  initialGameId = null,
+  onSkip,
+  onKeepReading,
+}: BonusRewardScreenProps) {
+  const [stage, setStage] = useState<BonusStage>(initialGameId ? 'play' : 'pick');
+  const [gameId, setGameId] = useState<MiniGameId | null>(initialGameId);
   const [score, setScore] = useState(0);
   const [hud, setHud] = useState({ score: 0, shields: 3, secondsLeft: Math.ceil(BONUS_GAME_DURATION_MS / 1000) });
   const [soundOn, setSoundOn] = useState(!muted);
@@ -39,8 +47,7 @@ export function BonusRewardScreen({ profile, muted, onSkip, onKeepReading }: Bon
     if (stage !== 'play' || !gameId) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const engine: MiniGameEngine =
-      gameId === 'outbackJump' ? new OutbackJumpEngine(profile.avatar) : new StarBlastersEngine();
+    const engine: MiniGameEngine = createMiniGameEngine(gameId, profile.avatar);
     engineRef.current = engine;
     finishedRef.current = false;
 
@@ -129,20 +136,15 @@ export function BonusRewardScreen({ profile, muted, onSkip, onKeepReading }: Bon
           <h1>You got 20 words!</h1>
           <p className="lede">Pick a quick game, {profile.name}, or hop straight back to reading.</p>
           <div className="bonus-picks">
-            <button type="button" className="bonus-pick" onClick={() => startGame('outbackJump')}>
-              <span className="bonus-pick-art" aria-hidden="true">
-                {profile.avatar} ⭐
-              </span>
-              <strong>Outback Jump</strong>
-              <span>Tap to hop over logs and catch stars</span>
-            </button>
-            <button type="button" className="bonus-pick" onClick={() => startGame('starBlasters')}>
-              <span className="bonus-pick-art" aria-hidden="true">
-                🚀 👾
-              </span>
-              <strong>Star Blasters</strong>
-              <span>Drag or tap arrows to blast silly aliens</span>
-            </button>
+            {MINI_GAMES.filter((game) => profile.unlockedGames.includes(game.id)).map((game) => (
+              <button key={game.id} type="button" className="bonus-pick" onClick={() => startGame(game.id)}>
+                <span className="bonus-pick-art" aria-hidden="true">
+                  {game.id === 'outbackJump' ? `${profile.avatar} ⭐` : game.art}
+                </span>
+                <strong>{game.title}</strong>
+                <span>{game.blurb}</span>
+              </button>
+            ))}
           </div>
           <button type="button" className="btn btn-secondary" onClick={onSkip}>
             Back to words
@@ -160,7 +162,7 @@ export function BonusRewardScreen({ profile, muted, onSkip, onKeepReading }: Bon
           <h1>Score {score}</h1>
           {isNewBest && <p className="new-best">New Best!</p>}
           <p className="lede">
-            {gameId === 'outbackJump' ? 'Outback Jump' : 'Star Blasters'} · Best {Math.max(best, score)}
+            {gameId ? miniGameInfo(gameId).title : 'Bonus game'} · Best {Math.max(best, score)}
           </p>
           <button
             type="button"

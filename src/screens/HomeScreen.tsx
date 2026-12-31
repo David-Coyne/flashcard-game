@@ -5,19 +5,40 @@ import type { AppState, ProfileId } from '../lib/types';
 
 interface HomeScreenProps {
   state: AppState;
+  signedInAs: string | null;
+  guest: boolean;
   onRename: (id: ProfileId, name: string) => void;
   onPlay: (id: ProfileId) => void;
+  onGames: (id: ProfileId) => void;
   onProgress: () => void;
   onSettings: () => void;
+  onSignIn: () => void;
 }
 
-export function HomeScreen({ state, onRename, onPlay, onProgress, onSettings }: HomeScreenProps) {
+export function HomeScreen({
+  state,
+  signedInAs,
+  guest,
+  onRename,
+  onPlay,
+  onGames,
+  onProgress,
+  onSettings,
+  onSignIn,
+}: HomeScreenProps) {
   return (
     <main className="screen home-screen">
       <header className="hero">
         <p className="eyebrow">Sight words for little readers</p>
         <h1>Who is playing today?</h1>
         <p className="lede">Tap a name to start. Each boy keeps his own stars, levels, and tricky words.</p>
+        <p className="account-status">
+          {signedInAs
+            ? `Signed in as ${signedInAs}`
+            : guest
+              ? 'Playing as guest. Progress stays on this device.'
+              : 'Sign in to keep progress across devices.'}
+        </p>
       </header>
 
       <section className="profile-grid" aria-label="Child profiles">
@@ -27,11 +48,17 @@ export function HomeScreen({ state, onRename, onPlay, onProgress, onSettings }: 
             profile={state.profiles[id]}
             onRename={(name) => onRename(id, name)}
             onPlay={() => onPlay(id)}
+            onGames={() => onGames(id)}
           />
         ))}
       </section>
 
       <nav className="home-actions">
+        {!signedInAs && !guest && (
+          <button type="button" className="btn btn-play" onClick={onSignIn}>
+            Family sign in
+          </button>
+        )}
         <button type="button" className="btn btn-secondary" onClick={onProgress}>
           Parent progress
         </button>
@@ -47,10 +74,12 @@ function ProfileCard({
   profile,
   onRename,
   onPlay,
+  onGames,
 }: {
   profile: AppState['profiles'][ProfileId];
   onRename: (name: string) => void;
   onPlay: () => void;
+  onGames: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(profile.name);
@@ -107,6 +136,9 @@ function ProfileCard({
       </p>
       <button type="button" className="btn btn-play" onClick={onPlay}>
         Play
+      </button>
+      <button type="button" className="btn btn-secondary" onClick={onGames}>
+        Games
       </button>
     </article>
   );

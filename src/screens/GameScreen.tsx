@@ -1,17 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LEVEL_TITLES } from '../data/sightWords';
 import { createAttemptState, encouragement, recordAttempt, remainingAttempts } from '../lib/attempts';
-import { playSuccessChime, playTryAgainTone, unlockAudio } from '../lib/audio';
+import { playSuccessChime, unlockAudio } from '../lib/audio';
 import {
   bonusCounterLabel,
   consumeBonusReward,
+  consumeGameUnlock,
   pauseMicForBonusGame,
   recordMiniGameScore,
-  resumeMicAfterBonusGame,
+  resumeMicWarmupAfterBonusGame,
 } from '../lib/bonus';
 import {
   classifySpeechResult,
   ContinuousListeningController,
+  isRepeatedCorrectWord,
   REVEAL_ADVANCE_MS,
   REVEAL_AFTER_SPEECH_MS,
   shouldHoldForSoundingOut,
@@ -19,6 +21,7 @@ import {
   SUCCESS_ADVANCE_MS,
   type RecognitionSnapshot,
 } from '../lib/listening';
+import { speechMatches } from '../lib/matching';
 import {
   attachPlayListening,
   beginPlayWarmup,
@@ -27,9 +30,10 @@ import {
 } from '../lib/playWarmup';
 import {
   markWordResult,
-  pickSessionWords,
   prepareNextSessionBatch,
+  resumeOrPickSession,
   shouldAutoContinue,
+  withActiveSession,
 } from '../lib/progress';
 import {
   isSpeechRecognitionSupported,
@@ -39,9 +43,11 @@ import {
 } from '../lib/speech';
 import type { AppSettings, ChildProfile, MiniGameId } from '../lib/types';
 import { BonusRewardScreen } from './BonusRewardScreen';
+import { UnlockCelebration } from './UnlockCelebration';
 import {
   SET_INTERMISSION_MS,
   SESSION_WORD_COUNT,
+  WARMUP_SECONDS,
   WARMUP_TICK_MS,
   warmupMessage,
 } from '../lib/warmup';
@@ -55,12 +61,15 @@ type Phase =
   | 'reveal'
   | 'intermission'
   | 'bonus'
+  | 'unlock'
   | 'done';
 
 interface GameScreenProps {
   profile: ChildProfile;
   settings: AppSettings;
+  guest?: boolean;
   onExit: () => void;
+  onCreateAccount?: () => void;
   onProfileChange: (updater: (profile: ChildProfile) => ChildProfile) => void;
 }
 
@@ -74,7 +83,14 @@ function listeningMessage(): string {
   return 'Mic On (Listening…)';
 }
 
-export function GameScreen({ profile, settings, onExit, onProfileChange }: GameScreenProps) {
+export function GameScreen({
+  profile,
+  settings,
+  guest = false,
+  onExit,
+  onCreateAccount,
+  onProfileChange,
+}: GameScreenProps) {
   const speechSupported = useMemo(() => isSpeechRecognitionSupported(), []);
   const [queue, setQueue] = useState<string[]>([]);
   const [index, setIndex] = useState(0);
@@ -85,8 +101,9 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
   const [sessionCorrect, setSessionCorrect] = useState(0);
   const [setCorrect, setSetCorrect] = useState(0);
   const [micOn, setMicOn] = useState(false);
-  const [warmupLeft, setWarmupLeft] = useState(5);
+  const [warmupLeft, setWarmupLeft] = useState(WARMUP_SECONDS);
   const [micBlocked, setMicBlocked] = useState(false);
+  const [shakeCard, setShakeCard] = useState(false);
 
   const word = queue[index] ?? '';
   const triesLeft = remainingAttempts(attempts);
@@ -113,6 +130,8 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
   const micBlockedRef = useRef(micBlocked);
   const pendingBonusRef = useRef(profile.bonusRewardPending);
   const bonusMicResumeRef = useRef(false);
+  const warmupAfterBonusRef = useRef(false);
+  const lastCorrectWordRef = useRef('');
 
   wordRef.current = word;
   settingsRef.current = settings;
@@ -218,20 +237,34 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, index]);
 
+  function persistSession(index = indexRef.current, setCorrect = setCorrectRef.current) {
+    const words = queueRef.current;
+    onProfileChange((current) =>
+      withActiveSession(
+        current,
+        words.length > 0 && index < words.length ? { words, index, setCorrect } : null,
+      ),
+    );
+  }
+
   function startRound(options: { keepWarmMic: boolean }) {
-    const words = pickSessionWords(profileRef.current, SESSION_WORD_COUNT);
+    const resumed = resumeOrPickSession(profileRef.current, SESSION_WORD_COUNT);
+    const words = resumed.words;
     queueRef.current = words;
-    indexRef.current = 0;
-    wordRef.current = words[0] ?? '';
+    indexRef.current = resumed.index;
+    wordRef.current = words[resumed.index] ?? '';
     setQueue(words);
-    setIndex(0);
+    setIndex(resumed.index);
     setAttempts(createAttemptState(settingsRef.current.maxAttempts));
     setHeard('');
     heardRef.current = '';
-    setSetCorrect(0);
-    setCorrectRef.current = 0;
-    setWarmupLeft(5);
+    setSetCorrect(resumed.setCorrect);
+    setCorrectRef.current = resumed.setCorrect;
+    persistSession(resumed.index, resumed.setCorrect);
+    setWarmupLeft(WARMUP_SECONDS);
     setPhase('warmup');
+    warmupAfterBonusRef.current = false;
+    lastCorrectWordRef.current = '';
     phaseRef.current = 'warmup';
     setMessage(warmupMessage(speechSupported && !micBlockedRef.current));
     if (!options.keepWarmMic) {
@@ -268,6 +301,7 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
   function finishWarmup() {
     if (phaseRef.current !== 'warmup') return;
     setWarmupLeft(0);
+    warmupAfterBonusRef.current = false;
     const controller = controllerRef.current;
     const canListen = Boolean(controller?.isEnabled()) && !micBlockedRef.current;
     if (canListen && controller) {
@@ -346,6 +380,7 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
   }
 
   function finishSession() {
+    persistSession(queueRef.current.length, setCorrectRef.current);
     clearIntermissionTimer();
     controllerRef.current?.disable();
     stopPlayListening();
@@ -372,13 +407,12 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     }, SET_INTERMISSION_MS);
   }
 
-  function continueToNextSet() {
-    if (phaseRef.current !== 'intermission') return;
+  function loadNextSet(options: { startListening: boolean }): boolean {
     const batch = prepareNextSessionBatch(profileRef.current, SESSION_WORD_COUNT);
     if (batch.finishedAll || batch.words.length === 0) {
       finishSession();
       onProfileChange(() => batch.profile);
-      return;
+      return false;
     }
     onProfileChange(() => batch.profile);
     profileRef.current = batch.profile;
@@ -392,8 +426,10 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     heardRef.current = '';
     setSetCorrect(0);
     setCorrectRef.current = 0;
+    persistSession(0, 0);
     busyRef.current = false;
     lastFinalRef.current = '';
+    if (!options.startListening) return true;
     const controller = controllerRef.current;
     if (micOnRef.current && controller?.isEnabled()) {
       controller.unmute();
@@ -401,11 +437,41 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
       setPhase('listening');
       phaseRef.current = 'listening';
       setMessage(listeningMessage());
-      return;
+      return true;
     }
     setPhase('ready');
     phaseRef.current = 'ready';
     setMessage(readyMessage(speechSupported));
+    return true;
+  }
+
+  function continueToNextSet() {
+    if (phaseRef.current !== 'intermission') return;
+    loadNextSet({ startListening: true });
+  }
+
+  function prepareNextWordAfterBonus() {
+    const previousWord = wordRef.current;
+    if (indexRef.current + 1 >= queueRef.current.length) {
+      if (!shouldAutoContinue(settingsRef.current.autoContinue, profileRef.current)) {
+        finishSession();
+        onProfileChange((current) => prepareNextSessionBatch(current).profile);
+        return false;
+      }
+      if (!loadNextSet({ startListening: false })) return false;
+      controllerRef.current?.notifyCardAdvanced(previousWord);
+      return true;
+    }
+    const nextIndex = indexRef.current + 1;
+    indexRef.current = nextIndex;
+    wordRef.current = queueRef.current[nextIndex] ?? '';
+    setIndex(nextIndex);
+    setAttempts(createAttemptState(settingsRef.current.maxAttempts));
+    heardRef.current = '';
+    setHeard('');
+    persistSession(nextIndex, setCorrectRef.current);
+    controllerRef.current?.notifyCardAdvanced(previousWord);
+    return true;
   }
 
   function startBonusReward() {
@@ -419,6 +485,15 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     phaseRef.current = 'bonus';
   }
 
+  function startWarmupCountdown() {
+    setWarmupLeft(WARMUP_SECONDS);
+    setPhase('warmup');
+    phaseRef.current = 'warmup';
+    setHeard('');
+    heardRef.current = '';
+    setMessage(warmupMessage(speechSupported && !micBlockedRef.current));
+  }
+
   function finishBonusReward(gameId: MiniGameId | null, score: number) {
     pendingBonusRef.current = false;
     onProfileChange((current) => {
@@ -429,11 +504,39 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     profileRef.current = consumeBonusReward(profileRef.current);
     const shouldResume = bonusMicResumeRef.current;
     bonusMicResumeRef.current = false;
-    if (resumeMicAfterBonusGame(controllerRef.current, shouldResume)) {
-      micOnRef.current = true;
-      setMicOn(true);
+    if (shouldResume) {
+      // Keep the Keep Reading / Back to words click as the user gesture that restarts muted listening.
+      beginPlayWarmup({ locale: settingsRef.current.locale });
+      const controller = attachPlayListening(
+        {
+          onHeard: (snapshot) => {
+            void handleHeard(snapshot);
+          },
+          onFatalError: (error) => {
+            micOnRef.current = false;
+            setMicOn(false);
+            setMicBlocked(true);
+            micBlockedRef.current = true;
+            if (phaseRef.current === 'warmup' || phaseRef.current === 'intermission') return;
+            setPhase('ready');
+            setMessage(
+              error === 'not-allowed' || error === 'service-not-allowed'
+                ? 'Mic is blocked. Allow it, or use Hear word.'
+                : 'Could not hear that. Try Mic On again, or use Hear word.',
+            );
+          },
+        },
+        settingsRef.current.locale,
+      );
+      controllerRef.current = controller;
+      if (resumeMicWarmupAfterBonusGame(controller, true)) {
+        micOnRef.current = true;
+        setMicOn(true);
+      }
     }
-    advanceAfterCard();
+    if (!prepareNextWordAfterBonus()) return;
+    warmupAfterBonusRef.current = true;
+    startWarmupCountdown();
   }
 
   function goNext() {
@@ -441,6 +544,11 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     lastFinalRef.current = '';
     clearStableMissTimer();
     stableMissKeyRef.current = '';
+    if (profileRef.current.pendingGameUnlock) {
+      setPhase('unlock');
+      phaseRef.current = 'unlock';
+      return;
+    }
     if (pendingBonusRef.current || profileRef.current.bonusRewardPending) {
       startBonusReward();
       return;
@@ -470,6 +578,7 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     setAttempts(createAttemptState(settingsRef.current.maxAttempts));
     heardRef.current = '';
     setHeard('');
+    persistSession(nextIndex, setCorrectRef.current);
     controllerRef.current?.notifyCardAdvanced(previousWord);
     if (micOnRef.current) {
       setPhase('listening');
@@ -507,11 +616,16 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     setSessionCorrect((value) => value + 1);
     setSetCorrect((value) => value + 1);
     setCorrectRef.current += 1;
+    lastCorrectWordRef.current = wordRef.current;
     onProfileChange((current) => {
       const next = markWordResult(current, wordRef.current, true, firstTry);
       pendingBonusRef.current = next.bonusRewardPending;
       profileRef.current = next;
-      return next;
+      return withActiveSession(next, {
+        words: queueRef.current,
+        index: indexRef.current,
+        setCorrect: setCorrectRef.current,
+      });
     });
     void unlockMedia();
     void playSuccessChime(settingsRef.current.muted);
@@ -524,7 +638,8 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
       phaseRef.current === 'reveal' ||
       phaseRef.current === 'warmup' ||
       phaseRef.current === 'intermission' ||
-      phaseRef.current === 'bonus'
+      phaseRef.current === 'bonus' ||
+      phaseRef.current === 'unlock'
     ) {
       return;
     }
@@ -537,6 +652,8 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     if (result.outcome === 'retry') {
       setPhase('retry');
       phaseRef.current = 'retry';
+      setShakeCard(true);
+      window.setTimeout(() => setShakeCard(false), 580);
       setMessage(
         micOnRef.current
           ? `${encouragement(remainingAttempts(result.state))} Mic is still on.`
@@ -544,10 +661,11 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
       );
       lastFinalRef.current = '';
       busyRef.current = false;
-      void playTryAgainTone(settingsRef.current.muted);
       return;
     }
-    pauseListening();
+    muteListening(true);
+    setShakeCard(true);
+    window.setTimeout(() => setShakeCard(false), 580);
     setPhase('reveal');
     phaseRef.current = 'reveal';
     setMessage(`This word is “${wordRef.current}”. We'll try it later!`);
@@ -573,6 +691,8 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     }
 
     if (isSpeechSynthesisSpeaking()) return;
+
+    if (shouldIgnoreRepeatedCorrectWord(snapshot)) return;
 
     const controller = controllerRef.current;
     const decision = classifySpeechResult({
@@ -648,6 +768,17 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     );
   }
 
+  function shouldIgnoreRepeatedCorrectWord(snapshot: RecognitionSnapshot): boolean {
+    const previousCorrect = lastCorrectWordRef.current;
+    if (!previousCorrect) return false;
+    const sensitivity = settingsRef.current.listeningSensitivity;
+    if (speechMatches(wordRef.current, snapshot.transcripts, sensitivity)) return false;
+    if (isRepeatedCorrectWord(previousCorrect, snapshot.transcripts, sensitivity, snapshot.heard)) {
+      return true;
+    }
+    return shouldHoldForSoundingOut(previousCorrect, snapshot.transcripts, sensitivity);
+  }
+
   async function handleMicToggle() {
     if (
       !speechSupported ||
@@ -687,6 +818,7 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
   }
 
   function handleExit() {
+    persistSession();
     clearIntermissionTimer();
     stopPlayListening();
     onExit();
@@ -698,6 +830,22 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     setMicBlocked(false);
     micBlockedRef.current = false;
     startRound({ keepWarmMic: false });
+  }
+
+  if (phase === 'unlock' && profile.pendingGameUnlock) {
+    return (
+      <UnlockCelebration
+        gameId={profile.pendingGameUnlock}
+        childName={profile.name}
+        guest={guest}
+        onCreateAccount={onCreateAccount}
+        onContinue={() => {
+          onProfileChange((current) => consumeGameUnlock(current));
+          profileRef.current = consumeGameUnlock(profileRef.current);
+          goNext();
+        }}
+      />
+    );
   }
 
   if (phase === 'bonus') {
@@ -774,7 +922,7 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
       <p className="session-count">{sessionLabel}</p>
 
       <section
-        className={`flashcard ${phase} ${micOn ? 'mic-on' : ''}`}
+        className={`flashcard ${phase} ${micOn ? 'mic-on' : ''} ${shakeCard ? 'shake-no' : ''}`}
         aria-live="polite"
       >
         {phase === 'success' && (
@@ -785,7 +933,10 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
         {warmingUp ? (
           <>
             <p className="countdown-kicker">Get ready!</p>
-            <p className="countdown-number" aria-label={`${Math.max(warmupLeft, 1)} seconds`}>
+            <p
+              className={`countdown-number${Math.max(warmupLeft, 1) >= 10 ? ' countdown-number-wide' : ''}`}
+              aria-label={`${Math.max(warmupLeft, 1)} seconds`}
+            >
               {Math.max(warmupLeft, 1)}
             </p>
             <p className="feedback">{message}</p>
@@ -856,46 +1007,48 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
           <p className="mic-hint">Listening stays on for every word. Tap Pause mic if you need a break.</p>
         )}
         {speechSupported && warmingUp && !micBlocked && (
-          <p className="mic-hint">The mic is warming up. Word 1 will be ready as soon as the countdown ends.</p>
+          <p className="mic-hint">The mic is warming up. The next word will be ready as soon as the countdown ends.</p>
         )}
         {speechSupported && warmingUp && micBlocked && (
-          <p className="mic-hint">Mic is blocked. Word 1 will still appear, and Hear word plus parent help still work.</p>
+          <p className="mic-hint">Mic is blocked. The next word will still appear, and Hear word plus parent help still work.</p>
         )}
 
-        <div className="parent-assist">
-          <p>Parent help</p>
-          <div className="parent-row">
-            <button
-              type="button"
-              className="btn btn-tick"
-              onClick={() => void handleCorrect(attempts.used === 0)}
-              disabled={
-                phase === 'success' ||
-                phase === 'reveal' ||
-                phase === 'warmup' ||
-                phase === 'intermission'
-              }
-            >
-              Got it ✓
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => {
-                if (phase === 'reveal' || phase === 'success') {
-                  goNext();
-                  return;
+        {settings.parentHelpEnabled && (
+          <div className="parent-assist">
+            <p>Parent help</p>
+            <div className="parent-row">
+              <button
+                type="button"
+                className="btn btn-tick"
+                onClick={() => void handleCorrect(attempts.used === 0)}
+                disabled={
+                  phase === 'success' ||
+                  phase === 'reveal' ||
+                  phase === 'warmup' ||
+                  phase === 'intermission'
                 }
-                void handleMiss('');
-              }}
-              disabled={
-                phase === 'success' || phase === 'warmup' || phase === 'intermission'
-              }
-            >
-              {phase === 'reveal' || triesLeft <= 1 ? 'Next' : 'Try again'}
-            </button>
+              >
+                Got it ✓
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => {
+                  if (phase === 'reveal' || phase === 'success') {
+                    goNext();
+                    return;
+                  }
+                  void handleMiss('');
+                }}
+                disabled={
+                  phase === 'success' || phase === 'warmup' || phase === 'intermission'
+                }
+              >
+                {phase === 'reveal' || triesLeft <= 1 ? 'Next' : 'Try again'}
+              </button>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </main>
   );

@@ -174,16 +174,58 @@ export function shouldHoldForSoundingOut(
   return isSoundingOutTarget(target, transcripts, sensitivity);
 }
 
+export function isRepeatedCorrectWord(
+  previousWord: string,
+  transcripts: readonly string[],
+  sensitivity: ListeningSensitivity = 'aussie',
+  previousHeard = '',
+): boolean {
+  const targets = repeatedCorrectTargets(previousWord, previousHeard);
+  if (targets.length === 0) return false;
+  const texts = transcripts.map((text) => text.trim()).filter((text) => normalizeSpeech(text));
+  if (texts.length === 0) return false;
+  return texts.every((text) => transcriptRepeatsCorrectWord(text, targets, sensitivity));
+}
+
 export function isLeftoverPreviousSpeech(
   snapshot: Pick<RecognitionSnapshot, 'transcripts' | 'heard'>,
   previousWord: string,
   previousHeard = '',
+  sensitivity: ListeningSensitivity = 'aussie',
 ): boolean {
-  const allowed = leftoverTokens(previousWord, previousHeard);
-  if (allowed.size === 0) return false;
   const texts = snapshot.transcripts.length > 0 ? snapshot.transcripts : [snapshot.heard];
   if (texts.every((text) => !normalizeSpeech(text))) return false;
+  if (isRepeatedCorrectWord(previousWord, texts, sensitivity, previousHeard)) return true;
+  if (previousWord && shouldHoldForSoundingOut(previousWord, texts, sensitivity)) return true;
+  if (previousHeard && shouldHoldForSoundingOut(previousHeard, texts, sensitivity)) return true;
+  const allowed = leftoverTokens(previousWord, previousHeard);
+  if (allowed.size === 0) return false;
   return texts.every((text) => isLeftoverTranscript(text, allowed));
+}
+
+function repeatedCorrectTargets(previousWord: string, previousHeard: string): string[] {
+  const targets: string[] = [];
+  for (const source of [previousWord, previousHeard]) {
+    const normalised = normalizeSpeech(source);
+    if (!normalised) continue;
+    targets.push(normalised);
+    for (const part of normalised.split(' ')) {
+      if (part) targets.push(part);
+    }
+  }
+  return [...new Set(targets)];
+}
+
+function transcriptRepeatsCorrectWord(
+  text: string,
+  targets: readonly string[],
+  sensitivity: ListeningSensitivity,
+): boolean {
+  const parts = normalizeSpeech(text).split(' ').filter(Boolean);
+  if (parts.length === 0) return true;
+  return parts.every((part) =>
+    targets.some((target) => speechMatches(target, [part], sensitivity)),
+  );
 }
 
 function leftoverTokens(previousWord: string, previousHeard: string): Set<string> {
@@ -510,7 +552,6 @@ export class ContinuousListeningController {
     const fresh = this.withoutStaleSpeech(snapshot);
     if (!fresh.heard && fresh.transcripts.length === 0) return;
     if (this.shouldIgnoreLeftover(fresh)) return;
-    this.leftoverActive = false;
     this.handlers.onHeard(fresh);
   }
 
@@ -529,7 +570,10 @@ export class ContinuousListeningController {
 
   private shouldIgnoreLeftover(snapshot: RecognitionSnapshot): boolean {
     if (!this.leftoverActive) return false;
-    if (isLeftoverPreviousSpeech(snapshot, this.previousWord, this.previousHeard)) return true;
+    if (!this.previousWord && !this.previousHeard) return false;
+    if (isLeftoverPreviousSpeech(snapshot, this.previousWord, this.previousHeard)) {
+      return true;
+    }
     if (this.now() < this.leftoverUntil) {
       const texts = snapshot.transcripts.length > 0 ? snapshot.transcripts : [snapshot.heard];
       if (texts.every((text) => isPrefixLeftover(text, this.previousWord, this.previousHeard))) {
