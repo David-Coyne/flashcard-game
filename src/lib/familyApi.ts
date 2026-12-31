@@ -86,10 +86,21 @@ export async function signInFamily(username: string, password: string): Promise<
   session: FamilySession;
   progress: AppState | null;
 }> {
-  const data = await request('/login', {
-    method: 'POST',
-    body: JSON.stringify({ username, password }),
-  });
+  let data: Record<string, unknown> | null = null;
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      data = await request('/login', {
+        method: 'POST',
+        body: JSON.stringify({ username, password }),
+      });
+      break;
+    } catch (error) {
+      lastError = error;
+      if (attempt < 3) await new Promise((resolve) => window.setTimeout(resolve, 300));
+    }
+  }
+  if (!data) throw lastError instanceof Error ? lastError : new Error('Could not sign in.');
   return {
     session: { token: String(data.token), username: String(data.username) },
     progress: data.progress ? parseState(data.progress) : null,

@@ -101,14 +101,7 @@ async function login(body: unknown, store: FamilyStore, env: NodeJS.ProcessEnv):
   const username = normaliseUsername(data.username ?? '');
   const account = await store.get(username);
   if (!account || !verifyPassword(data.password ?? '', account.passwordHash)) {
-    return json(401, {
-      error: 'Those sign-in details did not match.',
-      debug: {
-        found: Boolean(account),
-        keys: account ? Object.keys(account) : [],
-        passwordLength: (data.password ?? '').length,
-      },
-    });
+    return json(401, { error: 'Those sign-in details did not match.' });
   }
   return json(200, {
     token: signSession(username, sessionSecret(env)),
