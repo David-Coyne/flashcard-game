@@ -2,11 +2,15 @@ import { getStore } from '@netlify/blobs';
 import type { FamilyAccount, FamilyStore } from './familyApi';
 
 export function createBlobFamilyStore(): FamilyStore {
-  const store = getStore({ name: 'family-accounts', consistency: 'strong' });
+  const store = getStore('family-accounts');
   return {
     async get(username) {
-      const value = await store.get(username, { type: 'json' });
-      return (value as FamilyAccount | null) ?? null;
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        const value = await store.get(username, { type: 'json' });
+        if (value) return value as FamilyAccount;
+        if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+      return null;
     },
     async set(account) {
       await store.setJSON(account.username, account);
