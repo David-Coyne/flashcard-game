@@ -2,7 +2,7 @@ import { getStore } from '@netlify/blobs';
 import type { FamilyAccount, FamilyStore } from './familyApi';
 
 export function createBlobFamilyStore(): FamilyStore {
-  const store = getStore('family-accounts');
+  const store = getStore({ name: 'family-accounts', consistency: 'strong' });
   return {
     async get(username) {
       const value = await store.get(username, { type: 'json' });
