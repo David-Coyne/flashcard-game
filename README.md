@@ -4,7 +4,7 @@ A joyful, offline-friendly sight-word game for two children. Kids see a big word
 
 The deck has **1,000 unique, kid-appropriate words** in Australian English (`colour`, `mum`, `favourite`, `centre`, `neighbour`), ordered across 20 levels of 50 words and modelled on classic Dolch and Fry high-frequency lists.
 
-No backend is required. Progress stays in the browser.
+Progress is cached in the browser and can sync to a family account with Netlify Functions and Netlify Blobs.
 
 ## Play
 
@@ -12,10 +12,11 @@ No backend is required. Progress stays in the browser.
 2. Tap **Play**. A cheerful 10-second countdown (**10 → 9 → 8 → 7 → 6 → 5 → 4 → 3 → 2 → 1**) warms up the microphone before Word 1. Tap **Skip** to start straight away.
 3. Listening starts during that countdown, so Word 1 is ready without a cold-start delay. The microphone stays on across attempts and flashcards until **Pause mic**.
 4. A correct reading shows a green tick straight away, including close Australian and early-reader pronunciations.
-5. Misses get a couple of goes (3 tries by default, or 2 in Settings). A finished wrong word, or a stable wrong guess, counts as a try. Sounding out the target still waits.
+5. Misses get a couple of goes (3 tries by default, or 2 in Settings). A wrong guess gently shakes the card and keeps listening. A finished wrong word, or a stable wrong guess, counts as a try. Sounding out the target still waits.
 6. After each set of 10 words, a short celebration appears and the next 10 start automatically. Tap **Home / Stop** to finish. Turn **Auto-continue to next 10 words** off in Settings if you prefer stopping after every 10.
-7. Every 20 correct words unlocks a bonus mini-game. Watch the **🎮 14/20** counter, then pick **Outback Jump** or **Star Blasters**, or skip back to reading. After **Keep Reading** or returning from the bonus picker, another 10-second warm-up countdown starts while the mic warms up muted, then listening unmutes as the next sight word appears.
-8. **Hear word** and the parent buttons **Got it ✓** / **Try again** work even without speech recognition.
+7. Every 20 correct words unlocks a bonus mini-game. Watch the **🎮 14/20** counter, then pick an unlocked game, or skip back to reading. After **Keep Reading** or returning from the bonus picker, another 10-second warm-up countdown starts while the mic warms up muted, then listening unmutes as the next sight word appears.
+8. Every 100 correct words unlocks a new game in the **Games** menu. Outback Jump and Star Blasters start unlocked. Later games are Balloon Pop, Koala Catch, Bush Maze, Memory Match, and Frog Hop.
+9. **Hear word** works without speech recognition. Parent **Got it ✓** / **Try again** buttons appear only when **Show parent help buttons** is on in Settings. Children cannot skip a word.
 
 Listening defaults to Australian English (`en-AU`) with **Kid-friendly Aussie** matching. You can change the accent or switch to **Strict** matching in Settings. A live **Heard:** line shows what the browser picked up.
 
@@ -64,6 +65,18 @@ Drag the `dist` folder onto [Netlify Drop](https://app.netlify.com/drop).
 - Allow microphone access when the browser asks.
 - After **Play**, and again after a bonus mini-game, the mic warms up during the 10-second countdown and then listening continues hands-free. Pause the mic if you need a quiet moment. Repeated copies of a word the child just got right are ignored so they do not count as a miss on the next card.
 - If the room is noisy, use **Hear word** and the parent buttons, or switch Settings to **Strict** matching.
+
+## Family sign-in and Netlify
+
+The family account uses Netlify Functions and Netlify Blobs. David does not need another backend account.
+
+In the Netlify site **sightwordflashcard**:
+
+1. Open **Site configuration → Environment variables**.
+2. Add `SESSION_SECRET` with a long random string. This signs the stay-signed-in token. Redeploy after saving it.
+3. Optional: add `VITE_API_BASE_URL=https://sightwordflashcard.netlify.app` if a Capacitor Android build should call the live site. The web app uses `/api` on the same Netlify site automatically.
+
+On first sign-in, the app offers to upload progress already saved on that device. JSON export/import still works. **Sign out** is in parent Settings.
 
 ## Backup progress
 

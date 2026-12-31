@@ -23,6 +23,7 @@ describe('two-profile persistence', () => {
     expect(state.settings.maxAttempts).toBe(3);
     expect(state.settings.listeningSensitivity).toBe('aussie');
     expect(state.settings.autoContinue).toBe(true);
+    expect(state.settings.parentHelpEnabled).toBe(true);
   });
 
   it('keeps mastery, practice words, and stats isolated per child', () => {
@@ -104,7 +105,8 @@ describe('two-profile persistence', () => {
     });
     expect(state.profiles.son1.bonusCorrectTotal).toBe(0);
     expect(state.profiles.son1.bonusRewardPending).toBe(false);
-    expect(state.profiles.son1.miniGameBests).toEqual({ outbackJump: 0, starBlasters: 0 });
+    expect(state.profiles.son1.miniGameBests.outbackJump).toBe(0);
+    expect(state.profiles.son1.miniGameBests.starBlasters).toBe(0);
     expect(state.profiles.son2).toEqual(son2Before);
     expect(state.profiles.son2.name).toBe('Ned');
     expect(state.profiles.son2.words.mum.status).toBe('mastered');

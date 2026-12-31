@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LEVEL_TITLES } from '../data/sightWords';
 import { createAttemptState, encouragement, recordAttempt, remainingAttempts } from '../lib/attempts';
-import { playSuccessChime, playTryAgainTone, unlockAudio } from '../lib/audio';
+import { playSuccessChime, unlockAudio } from '../lib/audio';
 import {
   bonusCounterLabel,
   consumeBonusReward,
+  consumeGameUnlock,
   pauseMicForBonusGame,
   recordMiniGameScore,
   resumeMicWarmupAfterBonusGame,
@@ -29,9 +30,10 @@ import {
 } from '../lib/playWarmup';
 import {
   markWordResult,
-  pickSessionWords,
   prepareNextSessionBatch,
+  resumeOrPickSession,
   shouldAutoContinue,
+  withActiveSession,
 } from '../lib/progress';
 import {
   isSpeechRecognitionSupported,
@@ -41,6 +43,7 @@ import {
 } from '../lib/speech';
 import type { AppSettings, ChildProfile, MiniGameId } from '../lib/types';
 import { BonusRewardScreen } from './BonusRewardScreen';
+import { UnlockCelebration } from './UnlockCelebration';
 import {
   SET_INTERMISSION_MS,
   SESSION_WORD_COUNT,
@@ -58,6 +61,7 @@ type Phase =
   | 'reveal'
   | 'intermission'
   | 'bonus'
+  | 'unlock'
   | 'done';
 
 interface GameScreenProps {
@@ -90,6 +94,7 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
   const [micOn, setMicOn] = useState(false);
   const [warmupLeft, setWarmupLeft] = useState(WARMUP_SECONDS);
   const [micBlocked, setMicBlocked] = useState(false);
+  const [shakeCard, setShakeCard] = useState(false);
 
   const word = queue[index] ?? '';
   const triesLeft = remainingAttempts(attempts);
@@ -223,18 +228,30 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, index]);
 
+  function persistSession(index = indexRef.current, setCorrect = setCorrectRef.current) {
+    const words = queueRef.current;
+    onProfileChange((current) =>
+      withActiveSession(
+        current,
+        words.length > 0 && index < words.length ? { words, index, setCorrect } : null,
+      ),
+    );
+  }
+
   function startRound(options: { keepWarmMic: boolean }) {
-    const words = pickSessionWords(profileRef.current, SESSION_WORD_COUNT);
+    const resumed = resumeOrPickSession(profileRef.current, SESSION_WORD_COUNT);
+    const words = resumed.words;
     queueRef.current = words;
-    indexRef.current = 0;
-    wordRef.current = words[0] ?? '';
+    indexRef.current = resumed.index;
+    wordRef.current = words[resumed.index] ?? '';
     setQueue(words);
-    setIndex(0);
+    setIndex(resumed.index);
     setAttempts(createAttemptState(settingsRef.current.maxAttempts));
     setHeard('');
     heardRef.current = '';
-    setSetCorrect(0);
-    setCorrectRef.current = 0;
+    setSetCorrect(resumed.setCorrect);
+    setCorrectRef.current = resumed.setCorrect;
+    persistSession(resumed.index, resumed.setCorrect);
     setWarmupLeft(WARMUP_SECONDS);
     setPhase('warmup');
     warmupAfterBonusRef.current = false;
@@ -354,6 +371,7 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
   }
 
   function finishSession() {
+    persistSession(queueRef.current.length, setCorrectRef.current);
     clearIntermissionTimer();
     controllerRef.current?.disable();
     stopPlayListening();
@@ -399,6 +417,7 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     heardRef.current = '';
     setSetCorrect(0);
     setCorrectRef.current = 0;
+    persistSession(0, 0);
     busyRef.current = false;
     lastFinalRef.current = '';
     if (!options.startListening) return true;
@@ -441,6 +460,7 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     setAttempts(createAttemptState(settingsRef.current.maxAttempts));
     heardRef.current = '';
     setHeard('');
+    persistSession(nextIndex, setCorrectRef.current);
     controllerRef.current?.notifyCardAdvanced(previousWord);
     return true;
   }
@@ -515,6 +535,11 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     lastFinalRef.current = '';
     clearStableMissTimer();
     stableMissKeyRef.current = '';
+    if (profileRef.current.pendingGameUnlock) {
+      setPhase('unlock');
+      phaseRef.current = 'unlock';
+      return;
+    }
     if (pendingBonusRef.current || profileRef.current.bonusRewardPending) {
       startBonusReward();
       return;
@@ -544,6 +569,7 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     setAttempts(createAttemptState(settingsRef.current.maxAttempts));
     heardRef.current = '';
     setHeard('');
+    persistSession(nextIndex, setCorrectRef.current);
     controllerRef.current?.notifyCardAdvanced(previousWord);
     if (micOnRef.current) {
       setPhase('listening');
@@ -586,7 +612,11 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
       const next = markWordResult(current, wordRef.current, true, firstTry);
       pendingBonusRef.current = next.bonusRewardPending;
       profileRef.current = next;
-      return next;
+      return withActiveSession(next, {
+        words: queueRef.current,
+        index: indexRef.current,
+        setCorrect: setCorrectRef.current,
+      });
     });
     void unlockMedia();
     void playSuccessChime(settingsRef.current.muted);
@@ -599,7 +629,8 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
       phaseRef.current === 'reveal' ||
       phaseRef.current === 'warmup' ||
       phaseRef.current === 'intermission' ||
-      phaseRef.current === 'bonus'
+      phaseRef.current === 'bonus' ||
+      phaseRef.current === 'unlock'
     ) {
       return;
     }
@@ -612,6 +643,8 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     if (result.outcome === 'retry') {
       setPhase('retry');
       phaseRef.current = 'retry';
+      setShakeCard(true);
+      window.setTimeout(() => setShakeCard(false), 580);
       setMessage(
         micOnRef.current
           ? `${encouragement(remainingAttempts(result.state))} Mic is still on.`
@@ -619,10 +652,11 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
       );
       lastFinalRef.current = '';
       busyRef.current = false;
-      void playTryAgainTone(settingsRef.current.muted);
       return;
     }
-    pauseListening();
+    muteListening(true);
+    setShakeCard(true);
+    window.setTimeout(() => setShakeCard(false), 580);
     setPhase('reveal');
     phaseRef.current = 'reveal';
     setMessage(`This word is “${wordRef.current}”. We'll try it later!`);
@@ -775,6 +809,7 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
   }
 
   function handleExit() {
+    persistSession();
     clearIntermissionTimer();
     stopPlayListening();
     onExit();
@@ -786,6 +821,20 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
     setMicBlocked(false);
     micBlockedRef.current = false;
     startRound({ keepWarmMic: false });
+  }
+
+  if (phase === 'unlock' && profile.pendingGameUnlock) {
+    return (
+      <UnlockCelebration
+        gameId={profile.pendingGameUnlock}
+        childName={profile.name}
+        onContinue={() => {
+          onProfileChange((current) => consumeGameUnlock(current));
+          profileRef.current = consumeGameUnlock(profileRef.current);
+          goNext();
+        }}
+      />
+    );
   }
 
   if (phase === 'bonus') {
@@ -862,7 +911,7 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
       <p className="session-count">{sessionLabel}</p>
 
       <section
-        className={`flashcard ${phase} ${micOn ? 'mic-on' : ''}`}
+        className={`flashcard ${phase} ${micOn ? 'mic-on' : ''} ${shakeCard ? 'shake-no' : ''}`}
         aria-live="polite"
       >
         {phase === 'success' && (
@@ -953,40 +1002,42 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
           <p className="mic-hint">Mic is blocked. The next word will still appear, and Hear word plus parent help still work.</p>
         )}
 
-        <div className="parent-assist">
-          <p>Parent help</p>
-          <div className="parent-row">
-            <button
-              type="button"
-              className="btn btn-tick"
-              onClick={() => void handleCorrect(attempts.used === 0)}
-              disabled={
-                phase === 'success' ||
-                phase === 'reveal' ||
-                phase === 'warmup' ||
-                phase === 'intermission'
-              }
-            >
-              Got it ✓
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => {
-                if (phase === 'reveal' || phase === 'success') {
-                  goNext();
-                  return;
+        {settings.parentHelpEnabled && (
+          <div className="parent-assist">
+            <p>Parent help</p>
+            <div className="parent-row">
+              <button
+                type="button"
+                className="btn btn-tick"
+                onClick={() => void handleCorrect(attempts.used === 0)}
+                disabled={
+                  phase === 'success' ||
+                  phase === 'reveal' ||
+                  phase === 'warmup' ||
+                  phase === 'intermission'
                 }
-                void handleMiss('');
-              }}
-              disabled={
-                phase === 'success' || phase === 'warmup' || phase === 'intermission'
-              }
-            >
-              {phase === 'reveal' || triesLeft <= 1 ? 'Next' : 'Try again'}
-            </button>
+              >
+                Got it ✓
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => {
+                  if (phase === 'reveal' || phase === 'success') {
+                    goNext();
+                    return;
+                  }
+                  void handleMiss('');
+                }}
+                disabled={
+                  phase === 'success' || phase === 'warmup' || phase === 'intermission'
+                }
+              >
+                {phase === 'reveal' || triesLeft <= 1 ? 'Next' : 'Try again'}
+              </button>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </main>
   );

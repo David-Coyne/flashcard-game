@@ -1,5 +1,11 @@
-import type { ChildProfile, MiniGameBests, MiniGameId } from './types';
+import {
+  emptyMiniGameBests,
+  newlyUnlockedGame,
+  unlockedGamesFor,
+} from './gamesCatalog';
+import type { ChildProfile, MiniGameId } from './types';
 
+export { emptyMiniGameBests };
 export const BONUS_GAME_EVERY = 20;
 export const BONUS_GAME_DURATION_MS = 38000;
 
@@ -10,10 +16,6 @@ export interface BonusMicController {
   pause(): void;
   resume(): void;
   resumeWarmup(): void;
-}
-
-export function emptyMiniGameBests(): MiniGameBests {
-  return { outbackJump: 0, starBlasters: 0 };
 }
 
 export function bonusProgressTowardNext(profile: Pick<ChildProfile, 'bonusCorrectTotal' | 'bonusRewardPending'>): number {
@@ -32,11 +34,16 @@ export function shouldUnlockBonusGame(bonusCorrectTotal: number): boolean {
 }
 
 export function applyCorrectTowardBonus(profile: ChildProfile): ChildProfile {
-  const bonusCorrectTotal = profile.bonusCorrectTotal + 1;
+  const previousTotal = profile.bonusCorrectTotal;
+  const bonusCorrectTotal = previousTotal + 1;
+  const unlockedGames = unlockedGamesFor(bonusCorrectTotal);
+  const justUnlocked = newlyUnlockedGame(previousTotal, bonusCorrectTotal);
   return {
     ...profile,
     bonusCorrectTotal,
     bonusRewardPending: profile.bonusRewardPending || shouldUnlockBonusGame(bonusCorrectTotal),
+    unlockedGames,
+    pendingGameUnlock: profile.pendingGameUnlock ?? justUnlocked,
   };
 }
 
@@ -44,6 +51,13 @@ export function consumeBonusReward(profile: ChildProfile): ChildProfile {
   return {
     ...profile,
     bonusRewardPending: false,
+  };
+}
+
+export function consumeGameUnlock(profile: ChildProfile): ChildProfile {
+  return {
+    ...profile,
+    pendingGameUnlock: null,
   };
 }
 

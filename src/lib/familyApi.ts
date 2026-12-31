@@ -1,0 +1,114 @@
+import { parseState } from './storage';
+import type { AppState } from './types';
+
+const TOKEN_KEY = 'flashcard-family-token';
+const USER_KEY = 'flashcard-family-user';
+export const NETLIFY_SITE_URL = 'https://sightwordflashcard.netlify.app';
+
+export interface FamilySession {
+  token: string;
+  username: string;
+}
+
+function capacitorPresent(): boolean {
+  return Boolean((window as Window & { Capacitor?: unknown }).Capacitor);
+}
+
+export function apiBaseUrl(): string {
+  const fromEnv = import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, '');
+  if (fromEnv) return fromEnv;
+  if (typeof window !== 'undefined' && capacitorPresent()) return NETLIFY_SITE_URL;
+  return '';
+}
+
+export function loadFamilySession(
+  storage: Pick<Storage, 'getItem'> = localStorage,
+): FamilySession | null {
+  const token = storage.getItem(TOKEN_KEY);
+  const username = storage.getItem(USER_KEY);
+  if (!token || !username) return null;
+  return { token, username };
+}
+
+export function saveFamilySession(
+  session: FamilySession,
+  storage: Pick<Storage, 'setItem'> = localStorage,
+): void {
+  storage.setItem(TOKEN_KEY, session.token);
+  storage.setItem(USER_KEY, session.username);
+}
+
+export function clearFamilySession(
+  storage: Pick<Storage, 'removeItem'> = localStorage,
+): void {
+  storage.removeItem(TOKEN_KEY);
+  storage.removeItem(USER_KEY);
+}
+
+async function request(path: string, init: RequestInit = {}): Promise<Record<string, unknown>> {
+  const response = await fetch(`${apiBaseUrl()}/api${path}`, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init.headers ?? {}),
+    },
+  });
+  const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!response.ok) {
+    throw new Error(typeof data.error === 'string' ? data.error : 'Could not reach the family account.');
+  }
+  return data;
+}
+
+export async function signUpFamily(username: string, password: string): Promise<{
+  session: FamilySession;
+  progress: AppState | null;
+}> {
+  const data = await request('/signup', {
+    method: 'POST',
+    body: JSON.stringify({ username, password }),
+  });
+  return {
+    session: { token: String(data.token), username: String(data.username) },
+    progress: data.progress ? parseState(data.progress) : null,
+  };
+}
+
+export async function signInFamily(username: string, password: string): Promise<{
+  session: FamilySession;
+  progress: AppState | null;
+}> {
+  const data = await request('/login', {
+    method: 'POST',
+    body: JSON.stringify({ username, password }),
+  });
+  return {
+    session: { token: String(data.token), username: String(data.username) },
+    progress: data.progress ? parseState(data.progress) : null,
+  };
+}
+
+export async function fetchFamilyProgress(token: string): Promise<AppState | null> {
+  const data = await request('/progress', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return data.progress ? parseState(data.progress) : null;
+}
+
+export async function saveFamilyProgress(token: string, progress: AppState): Promise<void> {
+  await request('/progress', {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ progress }),
+  });
+}
+
+export function hasLocalProgress(state: AppState): boolean {
+  return Object.values(state.profiles).some(
+    (profile) =>
+      profile.stars > 0 ||
+      profile.sessionStats.sessions > 0 ||
+      profile.bonusCorrectTotal > 0 ||
+      Object.keys(profile.words).length > 0,
+  );
+}

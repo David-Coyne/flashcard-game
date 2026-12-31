@@ -12,6 +12,8 @@
     "lint": "tsc -b --pretty false"
   },
   "dependencies": {
+    "@netlify/blobs": "^11.1.15",
+    "@netlify/functions": "^7.1.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

@@ -31,6 +31,9 @@ export function createProfile(
     bonusCorrectTotal: 0,
     bonusRewardPending: false,
     miniGameBests: emptyMiniGameBests(),
+    unlockedGames: ['outbackJump', 'starBlasters'],
+    pendingGameUnlock: null,
+    activeSession: null,
   };
 }
 
@@ -60,7 +63,15 @@ export function cloneProfile(profile: ChildProfile): ChildProfile {
     ...profile,
     words: { ...profile.words },
     sessionStats: { ...profile.sessionStats },
-    miniGameBests: { ...(profile.miniGameBests ?? { outbackJump: 0, starBlasters: 0 }) },
+    miniGameBests: { ...emptyMiniGameBests(), ...(profile.miniGameBests ?? {}) },
+    unlockedGames: [...(profile.unlockedGames ?? ['outbackJump', 'starBlasters'])],
+    activeSession: profile.activeSession
+      ? {
+          words: [...profile.activeSession.words],
+          index: profile.activeSession.index,
+          setCorrect: profile.activeSession.setCorrect,
+        }
+      : null,
   };
 }
 
@@ -89,6 +100,8 @@ export function markWordResult(
     const withBonus = applyCorrectTowardBonus(next);
     next.bonusCorrectTotal = withBonus.bonusCorrectTotal;
     next.bonusRewardPending = withBonus.bonusRewardPending;
+    next.unlockedGames = withBonus.unlockedGames;
+    next.pendingGameUnlock = withBonus.pendingGameUnlock;
   } else {
     next.words[key] = {
       status: current.status === 'mastered' ? 'mastered' : 'practice',
@@ -126,6 +139,30 @@ export function renameProfile(profile: ChildProfile, name: string): ChildProfile
 
 export function resetProfile(profile: ChildProfile): ChildProfile {
   return createProfile(profile.id, profile.name, profile.avatar, profile.color);
+}
+
+export function resumeOrPickSession(
+  profile: ChildProfile,
+  count = SESSION_WORD_COUNT,
+): { words: string[]; index: number; setCorrect: number } {
+  const saved = profile.activeSession;
+  if (saved && saved.words.length > 0 && saved.index < saved.words.length) {
+    return {
+      words: [...saved.words],
+      index: Math.max(0, saved.index),
+      setCorrect: Math.max(0, saved.setCorrect),
+    };
+  }
+  return { words: pickSessionWords(profile, count), index: 0, setCorrect: 0 };
+}
+
+export function withActiveSession(
+  profile: ChildProfile,
+  session: ChildProfile['activeSession'],
+): ChildProfile {
+  const next = cloneProfile(profile);
+  next.activeSession = session;
+  return next;
 }
 
 export function pickSessionWords(profile: ChildProfile, count = SESSION_WORD_COUNT): string[] {

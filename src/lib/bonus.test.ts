@@ -121,12 +121,15 @@ describe('20-correct bonus game milestone', () => {
     let profile = markCorrectTimes(20);
     profile = recordMiniGameScore(profile, 'outbackJump', 180).profile;
     profile = recordMiniGameScore(profile, 'starBlasters', 240).profile;
-    expect(profile.miniGameBests).toEqual({ outbackJump: 180, starBlasters: 240 });
+    expect(profile.miniGameBests.outbackJump).toBe(180);
+    expect(profile.miniGameBests.starBlasters).toBe(240);
 
     const reset = resetProfile({ ...profile, name: 'Ari', avatar: '🦊' });
     expect(reset.bonusCorrectTotal).toBe(0);
     expect(reset.bonusRewardPending).toBe(false);
-    expect(reset.miniGameBests).toEqual({ outbackJump: 0, starBlasters: 0 });
+    expect(reset.miniGameBests.outbackJump).toBe(0);
+    expect(reset.miniGameBests.starBlasters).toBe(0);
+    expect(reset.unlockedGames).toEqual(['outbackJump', 'starBlasters']);
     expect(reset.name).toBe('Ari');
     expect(reset.avatar).toBe('🦊');
   });
