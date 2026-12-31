@@ -1,12 +1,21 @@
 import { useState } from 'react';
 
 interface SignInScreenProps {
+  initialMode?: 'signin' | 'signup';
+  allowBack?: boolean;
   onBack: () => void;
+  onGuest: () => void;
   onSignedIn: (username: string, password: string, mode: 'signin' | 'signup') => Promise<void>;
 }
 
-export function SignInScreen({ onBack, onSignedIn }: SignInScreenProps) {
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+export function SignInScreen({
+  initialMode = 'signin',
+  allowBack = true,
+  onBack,
+  onGuest,
+  onSignedIn,
+}: SignInScreenProps) {
+  const [mode, setMode] = useState<'signin' | 'signup'>(initialMode);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -27,9 +36,11 @@ export function SignInScreen({ onBack, onSignedIn }: SignInScreenProps) {
   return (
     <main className="screen signin-screen">
       <header className="hero compact">
-        <button type="button" className="btn btn-ghost" onClick={onBack}>
-          Home
-        </button>
+        {allowBack && (
+          <button type="button" className="btn btn-ghost" onClick={onBack}>
+            Home
+          </button>
+        )}
         <p className="eyebrow">Family account</p>
         <h1>{mode === 'signin' ? 'Sign in' : 'Create a family account'}</h1>
         <p className="lede">
@@ -66,6 +77,10 @@ export function SignInScreen({ onBack, onSignedIn }: SignInScreenProps) {
         >
           {mode === 'signin' ? 'Need an account? Create one' : 'Already have an account? Sign in'}
         </button>
+        <button type="button" className="btn btn-secondary" onClick={onGuest}>
+          Continue as guest
+        </button>
+        <p className="notice">Guest progress stays on this device. You can create an account later and keep it.</p>
       </section>
     </main>
   );

@@ -1160,6 +1160,33 @@ h1 {
   z-index: 20;
 }
 
+.guest-save-prompt {
+  margin: 8px 0 0;
+  font-weight: 700;
+  color: var(--muted);
+  text-align: center;
+}
+
+.text-link {
+  border: 0;
+  background: none;
+  color: var(--teal);
+  font: inherit;
+  font-weight: 800;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.text-link.quiet {
+  margin-left: 8px;
+  color: var(--muted);
+}
+
+.settings-card .btn-play {
+  width: 100%;
+  white-space: normal;
+}
+
 .signin-card input {
   width: 100%;
   margin-top: 6px;

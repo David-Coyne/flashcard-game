@@ -1,13 +1,23 @@
 import { miniGameInfo } from '../lib/gamesCatalog';
 import type { MiniGameId } from '../lib/types';
 
+import { GuestSavePrompt } from './GuestSavePrompt';
+
 interface UnlockCelebrationProps {
   gameId: MiniGameId;
   childName: string;
+  guest?: boolean;
   onContinue: () => void;
+  onCreateAccount?: () => void;
 }
 
-export function UnlockCelebration({ gameId, childName, onContinue }: UnlockCelebrationProps) {
+export function UnlockCelebration({
+  gameId,
+  childName,
+  guest = false,
+  onContinue,
+  onCreateAccount,
+}: UnlockCelebrationProps) {
   const game = miniGameInfo(gameId);
   return (
     <main className="screen game-screen unlock-screen">
@@ -23,6 +33,7 @@ export function UnlockCelebration({ gameId, childName, onContinue }: UnlockCeleb
         <button type="button" className="btn btn-play" onClick={onContinue}>
           Keep Reading
         </button>
+        {guest && onCreateAccount && <GuestSavePrompt onCreateAccount={onCreateAccount} />}
       </section>
     </main>
   );

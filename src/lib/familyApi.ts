@@ -3,6 +3,7 @@ import type { AppState } from './types';
 
 const TOKEN_KEY = 'flashcard-family-token';
 const USER_KEY = 'flashcard-family-user';
+const GUEST_KEY = 'flashcard-guest-choice';
 export const NETLIFY_SITE_URL = 'https://sightwordflashcard.netlify.app';
 
 export interface FamilySession {
@@ -43,6 +44,25 @@ export function clearFamilySession(
 ): void {
   storage.removeItem(TOKEN_KEY);
   storage.removeItem(USER_KEY);
+}
+
+export function loadGuestChoice(storage: Pick<Storage, 'getItem'> = localStorage): boolean {
+  return storage.getItem(GUEST_KEY) === '1';
+}
+
+export function saveGuestChoice(storage: Pick<Storage, 'setItem'> = localStorage): void {
+  storage.setItem(GUEST_KEY, '1');
+}
+
+export function clearGuestChoice(storage: Pick<Storage, 'removeItem'> = localStorage): void {
+  storage.removeItem(GUEST_KEY);
+}
+
+export function shouldShowLaunchSignIn(
+  session: FamilySession | null,
+  guestChoice: boolean,
+): boolean {
+  return !session && !guestChoice;
 }
 
 async function request(path: string, init: RequestInit = {}): Promise<Record<string, unknown>> {

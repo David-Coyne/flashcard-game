@@ -1,13 +1,22 @@
 import { MINI_GAMES, nextGameUnlock } from '../lib/gamesCatalog';
 import type { ChildProfile } from '../lib/types';
+import { GuestSavePrompt } from './GuestSavePrompt';
 
 interface GamesMenuScreenProps {
   profile: ChildProfile;
+  guest: boolean;
   onBack: () => void;
+  onCreateAccount: () => void;
   onPlayGame: (gameId: ChildProfile['unlockedGames'][number]) => void;
 }
 
-export function GamesMenuScreen({ profile, onBack, onPlayGame }: GamesMenuScreenProps) {
+export function GamesMenuScreen({
+  profile,
+  guest,
+  onBack,
+  onCreateAccount,
+  onPlayGame,
+}: GamesMenuScreenProps) {
   const unlocked = new Set(profile.unlockedGames);
   const next = nextGameUnlock(profile);
 
@@ -33,6 +42,7 @@ export function GamesMenuScreen({ profile, onBack, onPlayGame }: GamesMenuScreen
           Next unlock: {next.progress}/{100}
         </p>
       )}
+      {guest && <GuestSavePrompt onCreateAccount={onCreateAccount} />}
 
       <section className="games-grid" aria-label="Mini games">
         {MINI_GAMES.map((game) => {

@@ -152,9 +152,12 @@ export function SettingsScreen({
               </button>
             </>
           ) : (
-            <button type="button" className="btn btn-play" onClick={onSignIn}>
-              Family sign in
-            </button>
+            <>
+              <p className="notice">Playing as guest. Progress is saved on this device.</p>
+              <button type="button" className="btn btn-play" onClick={onSignIn}>
+                Create account to save progress
+              </button>
+            </>
           )}
         </div>
 

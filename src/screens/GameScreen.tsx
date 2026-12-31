@@ -67,7 +67,9 @@ type Phase =
 interface GameScreenProps {
   profile: ChildProfile;
   settings: AppSettings;
+  guest?: boolean;
   onExit: () => void;
+  onCreateAccount?: () => void;
   onProfileChange: (updater: (profile: ChildProfile) => ChildProfile) => void;
 }
 
@@ -81,7 +83,14 @@ function listeningMessage(): string {
   return 'Mic On (Listening…)';
 }
 
-export function GameScreen({ profile, settings, onExit, onProfileChange }: GameScreenProps) {
+export function GameScreen({
+  profile,
+  settings,
+  guest = false,
+  onExit,
+  onCreateAccount,
+  onProfileChange,
+}: GameScreenProps) {
   const speechSupported = useMemo(() => isSpeechRecognitionSupported(), []);
   const [queue, setQueue] = useState<string[]>([]);
   const [index, setIndex] = useState(0);
@@ -828,6 +837,8 @@ export function GameScreen({ profile, settings, onExit, onProfileChange }: GameS
       <UnlockCelebration
         gameId={profile.pendingGameUnlock}
         childName={profile.name}
+        guest={guest}
+        onCreateAccount={onCreateAccount}
         onContinue={() => {
           onProfileChange((current) => consumeGameUnlock(current));
           profileRef.current = consumeGameUnlock(profileRef.current);

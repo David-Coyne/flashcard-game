@@ -6,6 +6,7 @@ import type { AppState, ProfileId } from '../lib/types';
 interface HomeScreenProps {
   state: AppState;
   signedInAs: string | null;
+  guest: boolean;
   onRename: (id: ProfileId, name: string) => void;
   onPlay: (id: ProfileId) => void;
   onGames: (id: ProfileId) => void;
@@ -17,6 +18,7 @@ interface HomeScreenProps {
 export function HomeScreen({
   state,
   signedInAs,
+  guest,
   onRename,
   onPlay,
   onGames,
@@ -31,7 +33,11 @@ export function HomeScreen({
         <h1>Who is playing today?</h1>
         <p className="lede">Tap a name to start. Each boy keeps his own stars, levels, and tricky words.</p>
         <p className="account-status">
-          {signedInAs ? `Signed in as ${signedInAs}` : 'Sign in to keep progress across devices.'}
+          {signedInAs
+            ? `Signed in as ${signedInAs}`
+            : guest
+              ? 'Playing as guest. Progress stays on this device.'
+              : 'Sign in to keep progress across devices.'}
         </p>
       </header>
 
@@ -48,7 +54,7 @@ export function HomeScreen({
       </section>
 
       <nav className="home-actions">
-        {!signedInAs && (
+        {!signedInAs && !guest && (
           <button type="button" className="btn btn-play" onClick={onSignIn}>
             Family sign in
           </button>

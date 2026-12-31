@@ -76,7 +76,7 @@ In the Netlify site **sightwordflashcard**:
 2. Add `SESSION_SECRET` with a long random string. This signs the stay-signed-in token. Redeploy after saving it.
 3. Optional: add `VITE_API_BASE_URL=https://sightwordflashcard.netlify.app` if a Capacitor Android build should call the live site. The web app uses `/api` on the same Netlify site automatically.
 
-On first sign-in, the app offers to upload progress already saved on that device. JSON export/import still works. **Sign out** is in parent Settings.
+Families can **Continue as guest** and play the full game with progress saved on the device. The guest choice is remembered, so the sign-in screen does not return every launch. Parent Settings has **Create account to save progress**, which uploads the guest progress. Signing in to an existing account asks whether to upload this device’s progress or keep the account’s progress. JSON export/import still works. **Sign out** is in parent Settings.
 
 ## Backup progress
 
